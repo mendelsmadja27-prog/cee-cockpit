@@ -85,7 +85,7 @@ function qpvCard(d) {
   return `<div class="card" id="qpvCard"><div class="row"><h2 style="flex:1">QPV et précarité</h2>${t.lat ? '<button class="btn s" type="button" id="qpvRe">Revérifier</button>' : ''}<a class="btn s" target="_blank" rel="noopener" href="${sig}">SIG Ville</a></div>
     ${st}
     ${t.lat ? '<div id="qpvMap" style="height:260px;border-radius:8px;margin:8px 0"></div>' : ''}
-    ${t.lat ? '<p class="small muted" style="margin:0 0 6px">Point bleu : adresse des travaux. Zone violette : périmètre du QPV.</p>' : ''}
+    ${t.lat ? '<p class="small muted" style="margin:0 0 6px">Point bleu : adresse des travaux. Zone violette : périmètre du QPV. Points orange : postes électriques de quartier.</p>' : ''}
     ${P.motif ? `<div class="alert ok small">${esc(P.motif)}</div>` : ''}${P.note ? `<p class="small muted">${esc(P.note)}</p>` : ''}
     ${precResid(d) ? `    <div class="grid g3">
       <label class="f">Ratio précarité du département ${esc(P.dep || '')}<input disabled value="${ratio}"></label>
@@ -110,7 +110,7 @@ function qpvBind(d) {
   const pp = $('[data-precp]'); if (pp) pp.onchange = () => { d.fin = d.fin || {}; d.fin.prixMWhPrec = pp.value; dirtyD(); qpvPut(true); };
   const m = $('#qpvMap'), t = d.travaux, polys = t.qpv && QPV_POLY[t.qpv.key];
   if (m && window.L) {
-    const map = L.map(m, { zoomControl: true, attributionControl: false, scrollWheelZoom: false });
+    const map = L.map(m, { zoomControl: true, attributionControl: false, scrollWheelZoom: false }); window.QPV_MAP = map;
     L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxZoom: 19 }).addTo(map);
     L.circleMarker([t.lat, t.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1 }).bindTooltip('Adresse des travaux').addTo(map);
     if (polys) {

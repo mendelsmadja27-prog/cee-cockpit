@@ -149,6 +149,36 @@ export default async function handler(req, res) {
       const lo = +lon, la = +lat; if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
       return send(res, 200, Object.assign(await qpvAt(lo, la), { source: 'QPV 2024, ANCT (data.gouv.fr)' }));
     }
+    if (type === 'postes') { // postes HTA/BT des gestionnaires de réseau (Agence ORE) les plus proches
+      const lo = +lon, la = +lat; if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
+      const pt = `geom'POINT(${lo} ${la})'`, u = new URL('https://opendata.agenceore.fr/api/explore/v2.1/catalog/datasets/postes-de-distribution-publique-postes-htabt/records');
+      u.searchParams.set('where', `within_distance(geo_point_2d, ${pt}, 1000m)`); u.searchParams.set('order_by', `distance(geo_point_2d, ${pt})`); u.searchParams.set('limit', '6');
+      const d = await j(u.toString());
+      const out = (d.results || []).map(r => { let g = r.geometry; try { g = typeof g === 'string' ? JSON.parse(g) : g; } catch (_) { g = null; } const c = g && g.coordinates; return c ? { grd: r.nom_grd || '', nom: r.nom_poste || '', commune: r.commune || '', lon: c[0], lat: c[1], distance: Math.round(distM([lo, la], c)) } : null; }).filter(Boolean);
+      return send(res, 200, { postes: out, total: d.total_count || 0, source: 'Agence ORE, postes de distribution publique HTA/BT' });
+    }
+    if (type === 'rdc') { // réseau de chaleur le plus proche (France Chaleur Urbaine) et sa fiche
+      const lo = +lon, la = +lat; if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
+      const e = await j(`https://france-chaleur-urbaine.beta.gouv.fr/api/v1/eligibility?lat=${la}&lon=${lo}`);
+      const out = { id: e.id || '', nom: e.name || '', gestionnaire: e.gestionnaire || '', distance: e.distance ?? null, enr: e.rateENRR ?? null, co2: e.rateCO2 ?? null, classe: !!e.isClasse, pdp: !!e.inPDP, eligible: !!e.isEligible, futur: !!e.futurNetwork };
+      if (out.id) {
+        try {
+          const r = await fetch(`https://france-chaleur-urbaine.beta.gouv.fr/reseaux/${encodeURIComponent(out.id)}`, { headers: { 'User-Agent': 'cee-cockpit/1.0' } });
+          if (r.ok) {
+            const tx = (await r.text()).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/&nbsp;| /g, ' ').replace(/\s+/g, ' ');
+            const g = re => { const m = tx.match(re); return m ? m[1].trim() : ''; };
+            out.mo = g(/Maître d'Ouvrage (.+?) Gestionnaire/);
+            out.communes = g(/Commune ?s? d'implantation : (.+?)(?: Voir| Plus| Les données| Source|$)/).slice(0, 400);
+            out.prix = g(/Prix moyen de la chaleur ([\d.,\s]+ ?€ ?TTC\/MWh)/);
+            out.livraisons = g(/Livraisons totales de chaleur ([\d.,\s]+ ?[GTM]Wh)/);
+            out.puissance = g(/Puissance totale installée ([\d.,\s]+ ?[GMk]W)/);
+            out.longueur = g(/Longueur du réseau \(aller\) ([\d.,\s]+ ?k?m)/);
+            out.co2acv = g(/Contenu CO2 ACV ([\d.,]+ ?gCO2\/kWh)/);
+          }
+        } catch (_) { }
+      }
+      return send(res, 200, Object.assign(out, { source: 'France Chaleur Urbaine' }));
+    }
     if (type === 'parcelles') {
       const pts = String(req.query.pts || '').split(';').map(x => x.split(',').map(Number)).filter(x => x.length === 2 && x.every(isFinite)).slice(0, 60);
       if (!pts.length) return send(res, 200, []);
