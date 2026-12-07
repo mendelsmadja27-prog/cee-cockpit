@@ -84,9 +84,10 @@ function qpvCard(d) {
   const pPrDel = del.prixMWhPrec;
   return `<div class="card" id="qpvCard"><div class="row"><h2 style="flex:1">QPV et précarité</h2>${t.lat ? '<button class="btn s" type="button" id="qpvRe">Revérifier</button>' : ''}<a class="btn s" target="_blank" rel="noopener" href="${sig}">SIG Ville</a></div>
     ${st}
-    ${q && QPV_POLY[q.key] ? '<div id="qpvMap" style="height:220px;border-radius:8px;margin:8px 0"></div>' : ''}
+    ${t.lat ? '<div id="qpvMap" style="height:260px;border-radius:8px;margin:8px 0"></div>' : ''}
+    ${t.lat ? '<p class="small muted" style="margin:0 0 6px">Point bleu : adresse des travaux. Zone violette : périmètre du QPV.</p>' : ''}
     ${P.motif ? `<div class="alert ok small">${esc(P.motif)}</div>` : ''}${P.note ? `<p class="small muted">${esc(P.note)}</p>` : ''}
-    <div class="grid g3">
+    ${precResid(d) ? `    <div class="grid g3">
       <label class="f">Ratio précarité du département ${esc(P.dep || '')}<input disabled value="${ratio}"></label>
       <label class="f">Part précarité retenue (%)<input data-prec="pct" inputmode="decimal" value="${man ? esc((d.prec || {}).pct) : Math.round(P.auto)}" ${man ? '' : 'disabled'}></label>
       <label class="f">Prix précarité (€ / MWhc)<input data-precp="1" inputmode="decimal" value="${esc((d.fin || {}).prixMWhPrec ?? '')}" placeholder="${pPrDel !== undefined && pPrDel !== '' ? esc(pPrDel) + ' (délégataire)' : 'à renseigner'}"></label>
@@ -94,6 +95,7 @@ function qpvCard(d) {
     <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" data-prec="manuel" ${man ? 'checked' : ''} style="width:auto"> Saisir la part précarité à la main (justificatifs de ressources, propriétaire unique validé par le délégataire…)</label>
     ${pr ? `<dl class="figs compact" style="margin-top:10px"><div><dt>CEE classiques (${fnum(Math.round((1 - pr.r) * 100))} %)</dt><dd class="num">${fnum(Math.round(pr.kwhCl))} kWhc · ${euro(pr.valoCl)}</dd></div><div><dt>CEE précarité (${fnum(Math.round(pr.r * 100))} %)</dt><dd class="num">${fnum(Math.round(pr.kwhPr))} kWhc · ${euro(pr.valoPr)}</dd></div><div class="pos"><dt>Valorisation CEE totale</dt><dd class="num">${euro(F.valo)}</dd></div></dl>
       ${pr.prixManquant ? `<div class="alert warn small">Prix précarité non renseigné pour ${esc(del.nom || 'le délégataire')} : la part précarité est valorisée au prix classique. Renseignez-le dans Paramètres, Délégataires et obligés.</div>` : ''}` : ''}
+` : ''}
     <p class="small muted" style="margin-top:6px">${esc(PREC_SRC)}. Périmètres QPV 2024, ANCT (data.gouv.fr).</p></div>`;
 }
 
@@ -107,17 +109,19 @@ function qpvBind(d) {
   });
   const pp = $('[data-precp]'); if (pp) pp.onchange = () => { d.fin = d.fin || {}; d.fin.prixMWhPrec = pp.value; dirtyD(); qpvPut(true); };
   const m = $('#qpvMap'), t = d.travaux, polys = t.qpv && QPV_POLY[t.qpv.key];
-  if (m && polys && window.L) {
+  if (m && window.L) {
     const map = L.map(m, { zoomControl: true, attributionControl: false, scrollWheelZoom: false });
     L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxZoom: 19 }).addTo(map);
-    const g = L.geoJSON({ type: 'MultiPolygon', coordinates: polys }, { style: { color: '#7c3aed', weight: 2, fillOpacity: 0.15 } }).addTo(map);
     L.circleMarker([t.lat, t.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1 }).bindTooltip('Adresse des travaux').addTo(map);
-    map.fitBounds(g.getBounds().extend([t.lat, t.lon]), { padding: [16, 16] });
+    if (polys) {
+      const g = L.geoJSON({ type: 'MultiPolygon', coordinates: polys }, { style: { color: '#7c3aed', weight: 2, fillOpacity: 0.15 } }).bindTooltip('QPV ' + ((t.qpv.dans ? t.qpv.nom : (t.qpv.proche || {}).nom) || '')).addTo(map);
+      map.fitBounds(g.getBounds().extend([t.lat, t.lon]), { padding: [16, 16], maxZoom: 17 });
+    } else map.setView([t.lat, t.lon], 15);
   }
 }
 
 function qpvPut(replace) {
-  if (!D || !precResid(D) && !(D.travaux && D.travaux.qpv && D.travaux.qpv.dans)) { const o = $('#qpvCard'); if (o) o.remove(); return; }
+  if (!D || curTab() === 'fiche') { const o = $('#qpvCard'); if (o) o.remove(); return; }
   const old = $('#qpvCard'); if (old && !replace) return;
   const y = scrollY, h = qpvCard(D);
   if (old) old.outerHTML = h;

@@ -34,7 +34,7 @@
     let t = bestTarget(msg); if (t) return show(t);
     if (!D || !strong) return toast('Rien à modifier pour ce message sur cette page');
     const cur = location.hash.split('/')[3] || 'client';
-    for (const tab of ['client', 'technique', 'devis', 'finances', 'suivi', 'vt'].filter(x => x !== cur)) {
+    for (const tab of ['client', 'fiche', 'technique', 'devis', 'finances', 'suivi', 'vt'].filter(x => x !== cur)) {
       location.hash = `#/d/${D.id}/${tab}`; await wait(tab === 'devis' ? 1500 : 700);
       t = bestTarget(msg); if (t) return show(t);
     }
