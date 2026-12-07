@@ -110,7 +110,7 @@ function mdOpCard() {
       ${libre ? '' : `<label class="f">Délégataire<select id="mdOpDel">${['', ...S.delegataires.map(x => x.nom)].map(x => `<option ${x === D.delegataire ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`}
       ${libre || destrat ? '' : `<label class="f">kWh cumac de l'opération<input id="mdOpKwh" inputmode="decimal" value="${esc(D.kwhManuel || '')}"></label>`}
     </div>
-    ${libre ? '<p class="sub" style="margin:4px 0 0">Devis libre : pas de prime CEE.</p>' : `<p class="sub" style="margin:4px 0 0">Fiche ${esc(D.fiche || 'à choisir')}${destrat ? ', kWh cumac calculés dans Technique & CEE' : ''}. Prix du délégataire : ${F.prixMWh ? fnum(n(F.prixMWh), 2) + ' € le MWh cumac' : 'à renseigner dans Paramètres'}. Prime calculée : <b>${euro(F.primeTTC)}</b> TTC sur une valorisation de ${euro(F.valo)}.</p>`}
+    ${libre ? '<p class="sub" style="margin:4px 0 0">Devis libre : pas de prime CEE.</p>' : `<p class="sub" style="margin:4px 0 0">Fiche ${esc(D.fiche || 'à choisir')}${destrat ? ', kWh cumac calculés dans Technique & CEE' : ''}. Prix du délégataire : ${F.prixMWh ? fnum(n(F.prixMWh), 2) + ' € le MWh cumac' : 'à renseigner dans Paramètres'}. Prime au devis : <b>${euro(F.primeTTC)}</b> TTC.</p><dl class="figs compact" style="margin-top:10px"><div><dt>Valorisation CEE totale</dt><dd class="num">${euro(F.valo)}</dd></div><div class="pos"><dt>Prime minimum au devis (${fnum(F.plancherPct)} %)</dt><dd class="num">${euro(F.plancher)}</dd></div></dl>`}
   </div>`;
 }
 

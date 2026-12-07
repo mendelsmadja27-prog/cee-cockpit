@@ -7,7 +7,7 @@
 const REGIMES = [35, 45, 55, 65];
 const TEXTS = [-20, -15, -10, -7, -5, -2, 2, 7];
 const PAC_TYPES = [['air_eau', 'Air/eau'], ['eau_eau', 'Eau/eau'], ['glyc_eau', 'Eau glycolée/eau'], ['air_air', 'Air/air']];
-const CONFIGS = [['total', 'Dépose totale, 100 % PAC'], ['hyb_cons', 'Hybridation PAC + chaudière(s) conservée(s)'], ['hyb_neuve', 'Dépose totale, hybridation PAC + chaudière neuve'], ['ee_ae', 'Dépose totale, PAC eau/eau + PAC air/eau en captage']];
+const CONFIGS = [['total', 'Dépose totale, 100 % PAC'], ['hyb_cons', 'Hybridation PAC + chaudière(s) conservée(s)'], ['hyb_neuve', 'Dépose totale, hybridation PAC + chaudière neuve'], ['ee_ae', 'Dépose totale, PAC eau/eau + PAC air/eau en captage'], ['mix', 'Dépose totale, PAC air/eau + PAC eau/eau (50/50)']];
 const pf = v => { const x = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.').replace(/[^\d.\-]/g, '')); return isFinite(x) ? x : 0; };
 const kw = x => x ? fnum(x, x < 100 ? 1 : 0) + ' kW' : '–';
 
@@ -72,14 +72,15 @@ function varCalc(d, v) {
   if (v.config === 'hyb_neuve') (v.neuves || []).forEach(l => { pApp += chaudP(prodByRef(l.ref), l) * (pf(l.nb) || 1); });
   out.pPac = pPac; out.pTb = pTb; out.pApp = pApp; out.pCh = pPac + pApp; out.etas = etas;
   out.ratio = out.pCh ? pPac / out.pCh : 0; out.R = out.ratio && out.ratio < 0.4 ? Math.round(out.ratio * 1000) / 1000 : 1;
-  out.couv = pf(site.besoin) ? pTb / pf(site.besoin) : 0;
+  out.couv = pf(site.besoin) ? pTb / pf(site.besoin) : 0; out.couvTot = pf(site.besoin) ? (pTb + pApp) / pf(site.besoin) : 0;
   if (approx) out.alerts.push(['info', 'Tbase ou régime en dehors de la grille du fabricant : valeur la plus proche retenue.']);
   if (meth === 'tbase' && !pf(tb) && tb !== 0 && String(tb) !== '0') out.alerts.push(['warn', 'Renseignez la température extérieure de base du site.']);
-  if ((v.config === 'total' || v.config === 'ee_ae') && pf(site.besoin) && out.couv < 1) out.alerts.push(['warn', `Les PAC couvrent ${fnum(out.couv * 100)} % du besoin à Tbase : insuffisant pour une dépose totale.`]);
+  if ((v.config === 'total' || v.config === 'ee_ae' || v.config === 'mix') && pf(site.besoin) && out.couv < 1) out.alerts.push(['warn', `Les PAC couvrent ${fnum(out.couv * 100)} % du besoin à Tbase : insuffisant pour une dépose totale.`]);
   if (v.config === 'ee_ae') {
     if (!/180|164/.test(d.fiche)) out.alerts.push(['bad', 'Configuration eau/eau + captage air/eau : fiche BAR-TH-180 ou BAT-TH-164.']);
     if (!(v.captage || []).length) out.alerts.push(['warn', 'Ajoutez la ou les PAC air/eau qui assurent le captage.']);
   }
+  if (v.config === 'mix') out.alerts.push(['info', 'Mixte air/eau + eau/eau : vérifiez avec le délégataire la fiche applicable (une opération par type de PAC ou une seule).']);
   if (v.config === 'hyb_cons' && !site.chaudieres.length) out.alerts.push(['warn', 'Déclarez les chaudières existantes dans les données du site.']);
   const pac = Object.assign({}, P, { pPac: out.pPac, pChauff: out.pCh, etas: out.etas || P.etas });
   const r = pacCalc(Object.assign({}, d, { pac }));
@@ -121,9 +122,14 @@ function propose3(d) {
     if (pick(v)) out.push(v); }
   // 3. dépose totale 100 % PAC
   { const v = mk(eau ? 'ee_ae' : 'total', eau ? 'Variante C, 100 % PAC eau/eau' : 'Variante C, dépose totale 100 % PAC'); if (pick(v)) out.push(v); }
+  // 4. PAC air/eau + PAC eau/eau à 50/50
+  { const v = mk('mix', 'Variante D, PAC air/eau + PAC eau/eau (50/50)'), half = besoin / 2, reg = site.regime, tb = site.tbase, min = (d.pac || {}).temp === 'bt' ? 126 : 111;
+    const best = f => allProduits().filter(p => p.pac && p.pac.type && f(p) && !(etasOf(p, (d.pac || {}).temp) < min)).map(p => { const pt = pAt(p.pac, reg, tb).p; return pt ? { p, N: Math.ceil(half / pt), ex: Math.ceil(half / pt) * pt - half } : null; }).filter(Boolean).sort((a, b) => a.N - b.N || a.ex - b.ex)[0];
+    const a = best(p => p.pac.type === 'air_eau'), e = best(isEauSource);
+    if (a) { v.pacs = [{ ref: a.p.ref, nb: String(a.N) }, { ref: e ? e.p.ref : '', nb: String(e ? e.N : 1) }]; out.push(v); } }
   // moins de 3 : variante 100 % PAC avec un autre modèle
   for (let i = 1; out.length < 3 && i < 4; i++) { const v = mk('total', `Variante ${'ABCD'[out.length]}, 100 % PAC (autre modèle)`); if (pick(v, i)) out.push(v); }
-  return out.slice(0, 3);
+  return out.slice(0, 4);
 }
 
 /* ---------- Carte PAC de l'onglet devis (remplace celle de fiches.js) ---------- */
@@ -157,9 +163,25 @@ pacCard = function () {
       ${r.alerts.concat(r.pacs.length ? r.calc.alerts : []).map(([l, t]) => `<div class="alert ${l === 'bad' ? 'bad' : l === 'info' ? 'info' : 'warn'} small">${esc(t)}</div>`).join('')}
       <details data-vsug="${v.id}"><summary class="small">Matériel adapté du catalogue</summary><div class="small" data-vsugb="${v.id}"></div></details></div>`;
   };
-  const cmp = V.length > 1 ? `<table class="tbl"><thead><tr><th>Variante</th><th>Configuration</th><th class="r">R</th><th class="r">kWh cumac</th><th class="r">Valorisation CEE totale</th><th class="r">Prime minimum au devis</th></tr></thead><tbody>${V.map(v => { const r = varCalc(D, v); return `<tr${v.id === P.active ? ' class="tot"' : ''}><td>${esc(v.nom)}</td><td class="small">${esc((CONFIGS.find(c => c[0] === v.config) || [])[1] || '')}</td><td class="r num">${fnum(r.R, r.R < 1 ? 3 : 0)}</td><td class="r num">${fnum(r.kwh)}</td><td class="r num">${euro(r.valo)}</td><td class="r num">${euro(r.plancher)} <span class="small muted">(${fnum(r.pct)} %)</span></td></tr>`; }).join('')}</tbody></table>` : '';
+  const cmp = V.length ? (() => {
+    const rows = V.map(v => ({ v, r: varCalc(D, v) })), bestK = Math.max(...rows.map(x => x.r.kwh || 0));
+    const pct = x => x ? fnum(Math.round(x * 100)) + ' %' : '–';
+    const mat = v => [...(v.pacs || []).map(l => { const p = prodByRef(l.ref); return `${esc(l.nb || 1)} × ${esc([p && p.mq, l.ref].filter(Boolean).join(' '))}`; }),
+      ...(v.config === 'hyb_cons' ? (v.conservees || []).map(i => { const c = site.chaudieres[i] || {}; return `Chaudière conservée ${esc([c.marque, c.ref].filter(Boolean).join(' ') || '#' + (i + 1))}, ${kw(pf(c.p))}`; }) : []),
+      ...(v.config === 'hyb_neuve' ? (v.neuves || []).map(l => { const p = prodByRef(l.ref); return `Chaudière neuve ${esc(l.nb || 1)} × ${esc(l.ref)}, ${kw(chaudP(p, l))}`; }) : []),
+      ...(v.config === 'ee_ae' ? (v.captage || []).map(l => `Captage ${esc(l.nb || 1)} × ${esc(l.ref)}`) : [])];
+    return `<div class="vcmp">${rows.map(({ v, r }) => `<article class="vc ${v.id === P.active ? 'on' : ''} ${r.kwh && r.kwh === bestK ? 'best' : ''}">
+      <header><b>${esc(v.nom)}</b>${v.id === P.active ? '<span class="pill g">retenue</span>' : `<button class="btn s" type="button" data-vpick="${v.id}">Retenir</button>`}</header>
+      <p class="small muted">${esc((CONFIGS.find(c => c[0] === v.config) || [])[1] || '')}</p>
+      <ul class="small">${mat(v).map(x => `<li>${x}</li>`).join('') || '<li class="muted">Matériel à choisir</li>'}</ul>
+      <dl><dt>Puissance PAC</dt><dd>${kw(r.pPac)}</dd><dt>Appoint chaudière</dt><dd>${kw(r.pApp)}</dd><dt>Puissance totale chaufferie</dt><dd><b>${kw(r.pCh)}</b></dd>
+      <dt>Part PAC, R</dt><dd>${pct(r.ratio)}, R ${fnum(r.R, r.R < 1 ? 3 : 0)}</dd><dt>Couverture PAC à Tbase</dt><dd>${pct(r.couv)}</dd><dt>Couverture totale à Tbase</dt><dd>${pct(r.couvTot)}</dd><dt>ETAS retenue</dt><dd>${r.etas ? fnum(r.etas) + ' %' : '–'}</dd>
+      <dt>kWh cumac</dt><dd><b>${fnum(r.kwh)}</b></dd><dt>Valorisation CEE totale</dt><dd><b>${euro(r.valo)}</b></dd><dt>Prime minimum au devis (${fnum(r.pct)} %)</dt><dd>${euro(r.plancher)}</dd></dl>
+      ${r.alerts.filter(a => a[0] !== 'info').length ? `<p class="small" style="color:#a15c00">${r.alerts.filter(a => a[0] !== 'info').length} point(s) à vérifier dans le détail</p>` : ''}</article>`).join('')}</div>
+    <style>.vcmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:10px 0 16px}.vc{border:1px solid var(--color-rule);border-radius:10px;padding:12px;background:var(--color-surface)}.vc.on{outline:2px solid var(--color-brand)}.vc.best{border-top:4px solid var(--color-green-dk,#3c7a3c)}.vc header{display:flex;justify-content:space-between;align-items:center;gap:8px}.vc ul{margin:6px 0 8px;padding-left:16px}.vc dl{display:grid;grid-template-columns:1fr auto;gap:3px 10px;margin:0;font-size:13.5px}.vc dt{color:var(--color-muted)}.vc dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}</style>`;
+  })() : '';
   const base = _pacCard_base();
-  const inject = `<div id="pvBox">${dl}${siteH}<h3>Variantes de chaufferie</h3><p class="small muted">La variante retenue remplit les puissances, l'ETAS et R du calcul ci-dessous. Sans variante retenue, les champs se saisissent à la main.</p>${cmp}${V.map(vH).join('')}<div class="row" style="gap:8px"><button class="btn p s" type="button" id="pv3">Proposer 3 variantes</button>${CONFIGS.map(([k, l]) => `<button class="btn s" type="button" data-vnew="${k}">${esc(l)}</button>`).join('')}</div><h3>Calcul de l'opération${act ? ` (${esc(act.nom)})` : ''}</h3></div>`;
+  const inject = `<div id="pvBox">${dl}${siteH}<h3>Variantes de chaufferie</h3><p class="small muted">La variante retenue remplit les puissances, l'ETAS et R du calcul ci-dessous. Sans variante retenue, les champs se saisissent à la main.</p>${cmp}${V.map(vH).join('')}<div class="row" style="gap:8px"><button class="btn p s" type="button" id="pv3">Proposer les variantes</button>${CONFIGS.map(([k, l]) => `<button class="btn s" type="button" data-vnew="${k}">${esc(l)}</button>`).join('')}</div><h3>Calcul de l'opération${act ? ` (${esc(act.nom)})` : ''}</h3></div>`;
   return base.replace('<div class="grid g3">', inject + '<div class="grid g3">');
 };
 
@@ -177,6 +199,7 @@ tabDevis = async function () {
   $$('[data-pc]').forEach(el => el.onchange = () => { const [i, k] = el.dataset.pc.split('.'); site.chaudieres[+i][k] = el.value; redo(); });
   $$('[data-pcx]').forEach(b => b.onclick = () => { const i = +b.dataset.pcx; site.chaudieres.splice(i, 1); V.forEach(v => { v.conservees = (v.conservees || []).filter(x => x !== i).map(x => x > i ? x - 1 : x); }); redo(); });
   const pa = $('#pcAdd'); if (pa) pa.onclick = () => { site.chaudieres.push({ marque: '', ref: '', p: '', energie: 'gaz', annee: '' }); V.forEach(v => { if (v.config === 'hyb_cons') v.conservees = (v.conservees || []).concat(site.chaudieres.length - 1); }); redo(); };
+  $$('[data-vpick]').forEach(b => b.onclick = () => { P.active = b.dataset.vpick; redo(); });
   const p3 = $('#pv3'); if (p3) p3.onclick = () => { const r = propose3(D); if (!r.length) return toast('Renseignez d\'abord le besoin de chauffage à Tbase et le régime d\'eau'); if (V.length && !confirm(`Ajouter ${r.length} variantes proposées aux ${V.length} existantes ?`)) return; r.forEach(v => V.push(v)); if (!P.active) P.active = r[0].id; toast(r.length + ' variantes proposées : vérifiez le matériel avant de retenir'); redo(); };
   $$('[data-vnew]').forEach(b => b.onclick = () => { const v = newVariante(D, b.dataset.vnew); V.push(v); if (!P.active) P.active = v.id; redo(); });
   $$('[data-vn]').forEach(el => el.onchange = () => { vOf(el.dataset.vn).nom = el.value; dirtyD(); });
