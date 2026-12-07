@@ -23,3 +23,26 @@ if (typeof tabDevis === 'function') {
     };
   };
 }
+
+/* Devis : type d'opérations CEE du site et fiche, choisis ici quel que soit le type de client */
+if (typeof tabDevis === 'function' && typeof TYPES_OP !== 'undefined') {
+  const _tdOp = tabDevis;
+  tabDevis = async function () {
+    await _tdOp.apply(this, arguments);
+    const sel = $('#mdOpSect'); if (!sel || !D || sel.dataset.op) return;
+    const t = typeOpOf(D) || (isDestrat(D.fiche) ? (D.fiche === 'IND-BA-110' ? 'industriel' : 'tertiaire') : '');
+    sel.dataset.op = '1';
+    sel.innerHTML = '<option value="">– choisir –</option>' + TYPES_OP.map(([k, l]) => `<option value="${k}" ${k === t ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    const lab = sel.closest('label'); if (lab && lab.firstChild && lab.firstChild.nodeType === 3) lab.firstChild.textContent = 'Type d\'opérations CEE du site';
+    if (t !== 'libre' && t !== 'solaire' && lab) lab.insertAdjacentHTML('afterend', `<label class="f">Fiche CEE<select id="mdOpFiche">${opFicheOptions(t, D.fiche || '')}</select></label>`);
+    const majCee = () => { const L = (D.devis || {}).lines; if (!L) return; const i = L.findIndex(l => l.kind === 'cee'); if (!D.fiche || D.secteur === 'libre') { if (i >= 0) L.splice(i, 1); return; } if (typeof mdCeeLine === 'function') { if (i >= 0) L[i] = Object.assign(mdCeeLine(D), { id: L[i].id }); else L.push(mdCeeLine(D)); } };
+    sel.onchange = () => {
+      const v = sel.value, row = TYPES_OP.find(x => x[0] === v);
+      D.typeOp = v; if (row && row[2]) D.secteur = row[2];
+      if (D.secteur === 'libre') D.delegataire = '';
+      if (D.fiche && !fichesOfType(v).some(x => x[0] === D.fiche)) D.fiche = '';
+      majCee(); dirtyD(); tabDevis();
+    };
+    const fi = $('#mdOpFiche'); if (fi) fi.onchange = () => { D.fiche = fi.value; majCee(); dirtyD(); tabDevis(); };
+  };
+}
