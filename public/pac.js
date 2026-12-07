@@ -84,7 +84,7 @@ function varCalc(d, v) {
   const pac = Object.assign({}, P, { pPac: out.pPac, pChauff: out.pCh, etas: out.etas || P.etas });
   const r = pacCalc(Object.assign({}, d, { pac }));
   out.kwh = r.kwh; out.calc = r;
-  out.prime = comp(Object.assign({}, d, { kwhManuel: String(r.kwh || '') })).fin.primeTTC;
+  { const F = comp(Object.assign({}, d, { kwhManuel: String(r.kwh || '') })).fin; out.prime = F.primeTTC; out.valo = F.valo; out.plancher = F.plancher; out.pct = F.plancherPct; }
   return out;
 }
 function applyActive(d) {
@@ -134,11 +134,11 @@ pacCard = function () {
         <tr><td>Puissance PAC retenue (${(P.methode || 'prated') === 'tbase' ? `à ${esc(site.tbase || '?')} °C, eau à ${esc(site.regime || '?')} °C` : 'Prated'})</td><td class="r num">${kw(r.pPac)}</td><td>Appoint (chaudières)</td><td class="r num">${kw(r.pApp)}</td></tr>
         <tr><td>Puissance de la chaufferie</td><td class="r num">${kw(r.pCh)}</td><td>Part PAC, R</td><td class="r num">${r.pCh ? fnum(r.ratio * 100) + ' %' : '–'}, R ${fnum(r.R, r.R < 1 ? 3 : 0)}</td></tr>
         <tr><td>PAC à Tbase / besoin</td><td class="r num">${kw(r.pTb)}${pf(site.besoin) ? ` (${fnum(r.couv * 100)} %)` : ''}</td><td>ETAS retenue</td><td class="r num">${r.etas ? fnum(r.etas) + ' %' : '–'}</td></tr>
-        <tr><td><b>kWh cumac</b></td><td class="r num"><b>${fnum(r.kwh)}</b></td><td><b>Prime</b></td><td class="r num"><b>${euro(r.prime)}</b></td></tr></tbody></table>
+        <tr><td><b>kWh cumac</b></td><td class="r num"><b>${fnum(r.kwh)}</b></td><td><b>Valorisation CEE totale</b></td><td class="r num"><b>${euro(r.valo)}</b></td></tr><tr><td></td><td></td><td>Prime minimum au devis (${fnum(r.pct)} %, ${esc(D.delegataire || 'délégataire à choisir')})</td><td class="r num">${euro(r.plancher)}</td></tr></tbody></table>
       ${r.alerts.concat(r.pacs.length ? r.calc.alerts : []).map(([l, t]) => `<div class="alert ${l === 'bad' ? 'bad' : l === 'info' ? 'info' : 'warn'} small">${esc(t)}</div>`).join('')}
       <details data-vsug="${v.id}"><summary class="small">Matériel adapté du catalogue</summary><div class="small" data-vsugb="${v.id}"></div></details></div>`;
   };
-  const cmp = V.length > 1 ? `<table class="tbl"><thead><tr><th>Variante</th><th>Configuration</th><th class="r">R</th><th class="r">kWh cumac</th><th class="r">Prime</th></tr></thead><tbody>${V.map(v => { const r = varCalc(D, v); return `<tr${v.id === P.active ? ' class="tot"' : ''}><td>${esc(v.nom)}</td><td class="small">${esc((CONFIGS.find(c => c[0] === v.config) || [])[1] || '')}</td><td class="r num">${fnum(r.R, r.R < 1 ? 3 : 0)}</td><td class="r num">${fnum(r.kwh)}</td><td class="r num">${euro(r.prime)}</td></tr>`; }).join('')}</tbody></table>` : '';
+  const cmp = V.length > 1 ? `<table class="tbl"><thead><tr><th>Variante</th><th>Configuration</th><th class="r">R</th><th class="r">kWh cumac</th><th class="r">Valorisation CEE totale</th><th class="r">Prime minimum au devis</th></tr></thead><tbody>${V.map(v => { const r = varCalc(D, v); return `<tr${v.id === P.active ? ' class="tot"' : ''}><td>${esc(v.nom)}</td><td class="small">${esc((CONFIGS.find(c => c[0] === v.config) || [])[1] || '')}</td><td class="r num">${fnum(r.R, r.R < 1 ? 3 : 0)}</td><td class="r num">${fnum(r.kwh)}</td><td class="r num">${euro(r.valo)}</td><td class="r num">${euro(r.plancher)} <span class="small muted">(${fnum(r.pct)} %)</span></td></tr>`; }).join('')}</tbody></table>` : '';
   const base = _pacCard_base();
   const inject = `<div id="pvBox">${dl}${siteH}<h3>Variantes de chaufferie</h3><p class="small muted">La variante retenue remplit les puissances, l'ETAS et R du calcul ci-dessous. Sans variante retenue, les champs se saisissent à la main.</p>${cmp}${V.map(vH).join('')}<div class="row" style="gap:8px">${CONFIGS.map(([k, l]) => `<button class="btn s" type="button" data-vnew="${k}">${esc(l)}</button>`).join('')}</div><h3>Calcul de l'opération${act ? ` (${esc(act.nom)})` : ''}</h3></div>`;
   return base.replace('<div class="grid g3">', inject + '<div class="grid g3">');
