@@ -1,5 +1,6 @@
 /* Alertes cliquables : un clic sur un message orange ou rouge mène au champ à corriger (dans l'onglet courant ou un autre onglet du dossier). */
 (function () {
+  const SEL = '#app .alert, #app .pill.b, #app .pill.w';
   const STOP = new Set('renseignez saisissez choisissez indiquez ajoutez completez manque manquant manquante manquantes aucun aucune pour dans avec sans plus moins doit doivent etre cette votre leur sont lors entre apres avant dossier une des les par sur que qui pas est'.split(' '));
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const words = s => norm(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOP.has(w));
@@ -23,7 +24,7 @@
     box.classList.add('flash-field'); setTimeout(() => box.classList.remove('flash-field'), 2500);
   }
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  async function go(msg) {
+  async function go(msg, strong) {
     const rule = typeof ctrlRule === 'function' ? ctrlRule(msg) : null;
     if (rule && rule.tab && D) {
       const h = `#/d/${D.id}/${rule.tab}`; if (location.hash !== h) { location.hash = h; await wait(700); }
@@ -31,7 +32,7 @@
       if (el) return show({ el, field: el });
     }
     let t = bestTarget(msg); if (t) return show(t);
-    if (!D) return toast('Champ introuvable sur cette page');
+    if (!D || !strong) return toast('Rien à modifier pour ce message sur cette page');
     const cur = location.hash.split('/')[3] || 'client';
     for (const tab of ['client', 'technique', 'devis', 'finances', 'suivi', 'vt'].filter(x => x !== cur)) {
       location.hash = `#/d/${D.id}/${tab}`; await wait(tab === 'devis' ? 1500 : 700);
@@ -40,9 +41,10 @@
     location.hash = `#/d/${D.id}/${cur}`; toast('Champ introuvable : voir l\'onglet Contrôles');
   }
   document.addEventListener('click', e => {
-    const a = e.target.closest('#app .alert.warn, #app .alert.bad'); if (!a || e.target.closest('a,button,input,select,textarea,[data-goto]')) return;
-    go(a.textContent.trim());
+    const a = e.target.closest(SEL); if (!a || e.target.closest('a,button,input,select,textarea,label,[data-goto]') && !e.target.closest(SEL).matches('.pill')) return;
+    if (a.closest('a,button')) return;
+    go(a.getAttribute('title') && !/^Cliquer/.test(a.title) ? a.title + ' ' + a.textContent : (a.closest('tr,li') && a.matches('.pill') ? a.closest('tr,li').textContent : a.textContent).trim(), a.matches('.warn,.bad,.w,.b'));
   });
-  document.head.insertAdjacentHTML('beforeend', '<style>#app .alert.warn,#app .alert.bad{cursor:pointer}#app .alert.warn:hover,#app .alert.bad:hover{filter:brightness(.97);text-decoration:underline;text-decoration-thickness:1px}.flash-field{outline:3px solid #d99a20;outline-offset:3px;border-radius:6px}</style>');
-  new MutationObserver(() => $$('#app .alert.warn:not([title]), #app .alert.bad:not([title])').forEach(a => a.title = 'Cliquer pour aller au champ à corriger')).observe(document.getElementById('app'), { childList: true, subtree: true });
+  document.head.insertAdjacentHTML('beforeend', '<style>#app .alert,#app .pill.b,#app .pill.w{cursor:pointer}#app .alert:hover,#app .pill.b:hover,#app .pill.w:hover{filter:brightness(.97);text-decoration:underline;text-decoration-thickness:1px}.flash-field{outline:3px solid #d99a20;outline-offset:3px;border-radius:6px}</style>');
+  new MutationObserver(() => $$('#app .alert:not([title]), #app .pill.b:not([title]), #app .pill.w:not([title])').forEach(a => a.title = 'Cliquer pour aller à l\'endroit concerné')).observe(document.getElementById('app'), { childList: true, subtree: true });
 })();
