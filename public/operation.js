@@ -45,12 +45,26 @@ function fichesOfType(t) {
   if (t === 'diverses' || !t) return uniq(all());
   return uniq(FICHES_CEE[t] || []);
 }
-function opFicheOptions(t, cur) {
-  const L = fichesOfType(t);
-  let h = `<option value="">${t === 'libre' || t === 'solaire' ? 'Sans fiche CEE' : '– choisir –'}</option>` + L.map(([c, l]) => `<option value="${c}" ${c === cur ? 'selected' : ''}>${c} ${esc(l)}</option>`).join('');
+// détails d'opération par fiche, repris de Pixel (Détail de l'opération)
+const FICHE_DETAILS = {
+  'BAR-EN-101': ['Comble perdu soufflé', 'Comble perdu déroulé', 'Toiture'],
+  'BAR-EN-102': ['Murs', 'Pignons'],
+  'BAR-EN-103': ['Plafond autres', 'Plafond garage', 'Plafond sous-sol', 'Plafond cave', 'Vide sanitaire'],
+  'BAR-EN-106': ['Comble perdu', 'Rampant'],
+  'BAR-TH-125': ['Système de ventilation double flux modulé', 'Système de ventilation double flux autoréglable'],
+  'BAR-TH-161': ['Points singuliers hors échangeurs à plaques', 'Échangeurs à plaques']
+};
+function opFicheOptions(t, cur, detail) {
+  const L = fichesOfType(t), sel = (c, d) => c === cur && (!d || d === detail || (!detail && d === (FICHE_DETAILS[c] || [])[0]));
+  const one = ([c, l]) => FICHE_DETAILS[c]
+    ? `<optgroup label="${c} ${esc(l)}">${FICHE_DETAILS[c].map(d => `<option value="${c}|${esc(d)}" ${sel(c, d) ? 'selected' : ''}>${esc(d)}</option>`).join('')}</optgroup>`
+    : `<option value="${c}" ${c === cur ? 'selected' : ''}>${c} ${esc(l)}</option>`;
+  let h = `<option value="">${t === 'libre' || t === 'solaire' ? 'Sans fiche CEE' : '– choisir –'}</option>` + L.map(one).join('');
   if (cur && !L.some(x => x[0] === cur)) h += `<option value="${esc(cur)}" selected>${esc(cur)} ${esc((typeof FICHE_TITRE !== 'undefined' && FICHE_TITRE[cur]) || '')}${typeof REG_SUPPR !== 'undefined' && REG_SUPPR[cur] ? ' (supprimée)' : ''}</option>`;
   return h;
 }
+// valeur « CODE|détail » : fiche et détail d'opération rangés séparément
+function opSplitFiche(v) { const [c, d] = String(v || '').split('|'); D.fiche = c || ''; D.ficheDetail = d || ''; }
 function opTypoOptions(t, cur) {
   const base = { maison: 'residentiel', renov_maison: 'residentiel', renov_bat: 'residentiel', ampleur: 'residentiel' }[t] || t;
   const groups = base && TYPO_GROUPES[base] ? [[base]] : Object.keys(TYPO_GROUPES).map(k => [k]);
@@ -65,7 +79,8 @@ function opEnhance(tab) {
   if (!D) return;
   const t = typeOpOf(D);
   $$('select[data-b="fiche"]').forEach(sel => {
-    sel.innerHTML = opFicheOptions(t, D.fiche || '');
+    sel.innerHTML = opFicheOptions(t, D.fiche || '', D.ficheDetail || '');
+    if (!sel.dataset.split) { sel.dataset.split = '1'; sel.addEventListener('change', () => { opSplitFiche(sel.value); dirtyD(); }); }
     const lab = sel.closest('label');
     if (lab && !lab.previousElementSibling?.matches?.('.opType')) {
       lab.insertAdjacentHTML('beforebegin', `<label class="f opType">Type d'opérations CEE<select data-optype="1"><option value="">– choisir –</option>${TYPES_OP.map(([k, l]) => `<option value="${k}" ${k === t ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`);
