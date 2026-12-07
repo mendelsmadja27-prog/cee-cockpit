@@ -33,62 +33,59 @@ function sitesLinks(d) {
   return b.join('');
 }
 
-function siteRow(d) {
-  const t = d.travaux || {}, q = t.qpv, cur = d.id === D.id, st = typeof statutOf === 'function' ? statutPill(statutOf(d)) : '';
-  const lieu = d.batiment || (d.groupe ? lieuOf(d) : 'Site du dossier principal');
-  const ttc = d.devis && d.devis.lines ? euro(mdDevisTTC(d)) : '<span class="muted">pas de devis</span>';
-  return `<tr${cur ? ' class="tot"' : ''}><td>${cur ? `<b>${esc(d.ref)}</b>` : `<a href="#/d/${d.id}/client">${esc(d.ref)}</a>`}</td>
-    <td>${esc(lieu)}<div class="small muted">${esc(t.adresse || 'adresse à saisir')}</div></td>
-    <td>${esc(d.fiche || (d.secteur === 'libre' ? 'devis libre' : 'à choisir'))}</td>
-    <td>${q ? (q.dans ? `<span class="pill g">QPV</span>` : '<span class="small muted">hors QPV</span>') : '<span class="small muted">–</span>'}</td>
-    <td>${st}</td><td class="r num">${ttc}</td>
-    <td class="r" style="white-space:nowrap"><button class="btn s" type="button" data-siteop="${esc(d.id)}" title="Nouvelle opération à la même adresse">+ Opération</button> ${cur ? '' : `<a class="btn s" href="#/d/${d.id}/client">Ouvrir</a>`}</td></tr>`;
+const normK = x => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const siteNameOf = d => d.batiment || (d.groupe ? lieuOf(d) : 'Site principal');
+const siteKeyOf = d => normK(siteNameOf(d)) + '|' + normK((d.travaux || {}).adresse);
+function sitesOf(group) {
+  const m = new Map();
+  group.filter(d => d.groupe || ownSite(d)).forEach(d => { const k = siteKeyOf(d); if (!m.has(k)) m.set(k, { key: k, nom: siteNameOf(d), t: d.travaux || {}, ops: [] }); m.get(k).ops.push(d); });
+  return [...m.values()];
 }
+let SITES_GROUP = null;
+async function sitesGroup() { SITES_GROUP = await mdGroup(); return SITES_GROUP; }
 
-async function sitesCard() {
-  const group = await mdGroup();
-  const sites = group.filter(d => d.groupe || ownSite(d));
-  return { group, html: `<div class="card" id="sitesCard"><div class="row"><h2 style="flex:1">Sites et dossiers de travaux</h2><button class="btn p" type="button" id="siteNew">Nouveau site</button></div>
-    <p class="sub">Un dossier par site (adresse ou bâtiment) et par opération, avec son devis, sa visite technique, son fil d'actualités, ses documents, sa carte et ses vérifications (BDNB, QPV).</p>
-    ${sites.length ? `<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Dossier</th><th>Adresse ou bâtiment</th><th>Fiche</th><th>QPV</th><th>Statut</th><th class="r">Devis TTC</th><th></th></tr></thead><tbody>${sites.map(siteRow).join('')}</tbody></table></div>`
-      : '<div class="alert info small">Aucun dossier de travaux : créez le premier pour saisir l\'adresse des travaux et l\'opération.</div>'}</div>` };
+// ---------- Onglet Sites : la liste des sites, chacun avec ses opérations et ses devis ----------
+function siteBlock(s) {
+  const t = s.t, q = t.qpv, r = t.rdc;
+  const pills = [q ? (q.dans ? `<span class="pill g">QPV ${esc(q.nom)}</span>` : '<span class="pill">Hors QPV</span>') : '',
+    r && r.id ? `<span class="pill i">Réseau de chaleur à ${r.distance < 1000 ? r.distance + ' m' : fnum(r.distance / 1000, 1) + ' km'}</span>` : '',
+    t.grd ? `<span class="pill">${esc(t.grd)}${t.posteDist != null ? ', poste à ' + t.posteDist + ' m' : ''}</span>` : ''].filter(Boolean).join(' ');
+  return `<div class="card site-b"><div class="row"><div style="flex:1"><h2 style="margin:0">${esc(s.nom)}</h2><p class="sub" style="margin:2px 0 0">${esc(t.adresse || 'adresse à saisir')}</p>${pills ? `<div style="margin-top:6px">${pills}</div>` : ''}</div>
+    <a class="btn s" href="#/d/${s.ops[0].id}/client">Ouvrir le site</a><button class="btn p s" type="button" data-siteop="${esc(s.ops[0].id)}">Nouveau devis sur ce site</button></div>
+    <div style="overflow-x:auto;margin-top:8px"><table class="tbl"><thead><tr><th>Dossier</th><th>Opération</th><th>Statut</th><th class="r">Devis TTC</th><th class="r">Prime CEE</th><th></th></tr></thead><tbody>
+    ${s.ops.map(d => { const c = comp(d); return `<tr><td><a href="#/d/${d.id}/client">${esc(d.ref)}</a></td><td>${esc(d.fiche || (d.secteur === 'libre' ? 'devis libre' : 'à choisir'))}${typeof FICHE_TITRE !== 'undefined' && FICHE_TITRE[d.fiche] ? `<div class="small muted">${esc(FICHE_TITRE[d.fiche])}</div>` : ''}</td>
+      <td>${typeof statutOf === 'function' ? statutPill(statutOf(d)) : ''}</td><td class="r num">${d.devis && d.devis.lines ? euro(mdDevisTTC(d)) : '<span class="muted">pas de devis</span>'}</td><td class="r num">${d.secteur === 'libre' || !d.fiche ? '–' : euro(c.fin.valo)}</td>
+      <td class="r" style="white-space:nowrap"><a class="btn s" href="#/d/${d.id}/devis">Devis</a> <a class="btn s" href="#/d/${d.id}/client">Ouvrir</a></td></tr>`; }).join('')}
+    </tbody></table></div></div>`;
 }
-
-function siteNewForm(group) {
-  if ($('#mdForm')) return;
-  $('#sitesCard').insertAdjacentHTML('afterend', mdForm(group)); mdBindForm();
-  const f = $('#mdForm'), h = f.querySelector('h2'); if (h) h.textContent = 'Nouveau dossier de travaux';
-  const p = f.querySelector('.sub'); if (p) p.textContent = 'Chaque dossier de travaux a sa propre adresse, son opération, son devis, sa visite technique et son dossier CEE, rattachés à cette fiche client.';
-  const go = $('#mdGo'); if (go) go.textContent = 'Créer le dossier de travaux';
-  if (!(D.travaux || {}).adresse) { const r = f.querySelector('[name=mdLieu][value=adresse]'); if (r) { r.checked = true; r.dispatchEvent(new Event('change')); } }
-  f.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-// Onglet Fiche client : uniquement le client et ses dossiers de travaux
-async function tabFiche() {
-  const tab = $('#tab'); if (!tab) return;
-  $$('#tab .card').forEach(c => { const h = (c.querySelector('h2') || {}).textContent || ''; if (SITE_CARDS.test(h.trim()) || ['regCard', 'qpvCard', 'formsCard', 'cadCard'].includes(c.id)) c.remove(); });
-  if (!isMainD(D)) {
-    const ent = $$('#tab .card').find(c => /^Entreprise cliente/.test(((c.querySelector('h2') || {}).textContent || '').trim()));
-    if (ent) ent.innerHTML = `<div class="row"><h2 style="flex:1">Entreprise cliente</h2><a class="btn p" href="#/d/${D.groupe}/fiche">Modifier sur la fiche client</a></div>
-      <p class="sub">Ce dossier de travaux fait partie de la fiche client ${esc(D.client.raison || '')}. Les informations de l'entreprise se modifient sur la fiche client et sont recopiées ici.</p>
-      <dl class="figs compact"><div><dt>SIREN</dt><dd>${esc(D.client.siren || '–')}</dd></div><div><dt>NAF</dt><dd>${esc(D.client.naf || '–')}</dd></div><div><dt>Siège</dt><dd>${esc(D.client.siege || '–')}</dd></div><div><dt>Dirigeant</dt><dd>${esc(D.client.dirigeant || '–')}</dd></div></dl>
-      <div class="row" style="margin-top:8px">${sitesLinks(D)}</div>`;
-  }
-  const { group, html } = await sitesCard();
-  if (curTab() !== 'fiche' || !$('#tab') || $('#sitesCard')) return;
-  $('#tab').insertAdjacentHTML('afterbegin', html);
+async function tabSites() {
+  const group = await sitesGroup(); if (curTab() !== 'sites' || !$('#tab')) return;
+  const ss = sitesOf(group);
+  $('#tab').innerHTML = `<div id="sitesCard" class="row" style="margin-bottom:12px"><p class="sub" style="flex:1;margin:0">${ss.length} site${ss.length > 1 ? 's' : ''}. Chaque site a son adresse, sa carte, ses vérifications (QPV, BDNB, réseaux) et un dossier par devis ou opération : technique, visite, devis, finances, suivi, documents.</p><button class="btn p" type="button" id="siteNew">Nouveau site</button></div>
+    ${ss.length ? ss.map(siteBlock).join('') : '<div class="card"><div class="alert info small">Aucun site pour ce client : créez le premier avec son nom et son adresse.</div></div>'}`;
   $('#siteNew').onclick = () => siteForm();
-  $$('[data-siteop]').forEach(b => b.onclick = () => { const d = group.find(x => x.id === b.dataset.siteop); if (d) siteForm({ from: d.id, nom: d.batiment || (d.groupe ? '' : 'Site principal'), adresse: (d.travaux || {}).adresse || '', travaux: d.travaux }); });
+  $$('[data-siteop]').forEach(b => b.onclick = () => { const d = group.find(x => x.id === b.dataset.siteop); if (d) siteForm({ from: d.id, nom: siteNameOf(d), adresse: (d.travaux || {}).adresse || '', travaux: d.travaux }); });
 }
 
-// Onglet Site & travaux : l'adresse, l'opération et toutes les vérifications du site
+// ---------- Onglet Fiche client : uniquement les informations du client ----------
+function tabFiche() {
+  $$('#tab .card').forEach(c => { const h = (c.querySelector('h2') || {}).textContent || ''; if (SITE_CARDS.test(h.trim()) || ['regCard', 'qpvCard', 'formsCard', 'cadCard', 'resCard', 'siteHead'].includes(c.id)) c.remove(); });
+  const ent = $$('#tab .card').find(c => /^Entreprise cliente/.test(((c.querySelector('h2') || {}).textContent || '').trim()));
+  const cl = D.client || {};
+  const fld = (k, l) => `<label class="f">${l}<input data-cc="${k}" value="${esc(cl[k] || '')}"></label>`;
+  const h = `<div class="card" id="cliContact"><h2>Interlocuteur principal du client</h2><div class="grid">${fld('contactNom', 'Nom')}${fld('contactFonction', 'Fonction')}${fld('contactTel', 'Téléphone')}${fld('contactEmail', 'E-mail')}</div>
+    <p class="small muted">Le contact sur place et le signataire se renseignent dans chaque site. Liens : ${sitesLinks({ client: cl, travaux: {} }) || 'renseignez le SIREN'}</p></div>`;
+  if (ent) ent.insertAdjacentHTML('afterend', h); else $('#tab').insertAdjacentHTML('afterbegin', h);
+  $$('[data-cc]').forEach(el => el.oninput = () => { D.client[el.dataset.cc] = el.value; dirtyD(); });
+}
+
+// ---------- Onglet Site & travaux d'un dossier ----------
 function tabSite() {
   $$('#tab .card').forEach(c => { if (/^Entreprise cliente/.test(((c.querySelector('h2') || {}).textContent || '').trim())) c.remove(); });
   const tab = $('#tab'); if (!tab || $('#siteHead')) return;
-  const c = D.client || {}, t = D.travaux || {};
-  tab.insertAdjacentHTML('afterbegin', `<div class="card" id="siteHead"><div class="row"><div style="flex:1"><label class="f" style="max-width:420px">Nom du site<input id="siteNom" value="${esc(D.batiment || '')}" placeholder="${esc(D.groupe ? 'ex. Entrepôt de Lille, Bâtiment B' : 'Site du dossier principal')}"></label>
-    <p class="sub" style="margin:0">Client : <a href="#/d/${mainIdOf(D)}/fiche">${esc(c.raison || 'fiche client')}</a>${c.siren ? ', SIREN ' + esc(c.siren) : ''}. ${t.adresse ? esc(t.adresse) : 'Saisissez l\'adresse des travaux ci-dessous.'}</p></div></div>
+  const t = D.travaux || {};
+  tab.insertAdjacentHTML('afterbegin', `<div class="card" id="siteHead"><div class="row"><div style="flex:1"><label class="f" style="max-width:420px">Nom du site<input id="siteNom" value="${esc(D.batiment || '')}" placeholder="${esc(D.groupe ? 'ex. Entrepôt de Lille, Bâtiment B' : 'Site principal')}"></label>
+    <p class="sub" style="margin:0">${t.adresse ? esc(t.adresse) : 'Saisissez l\'adresse du site ci-dessous : carte, QPV, BDNB, réseau électrique et réseau de chaleur se mettent à jour tout seuls.'}</p></div></div>
     ${sitesLinks(D) ? `<div class="row" style="margin-top:8px">${sitesLinks(D)}</div>` : ''}</div>`);
   const qc = $('#qpvCard'), sh = $('#siteHead'); if (qc && sh) sh.insertAdjacentElement('afterend', qc);
   siteGeo();
@@ -96,37 +93,59 @@ function tabSite() {
   const nm = $('#siteNom'); if (nm) nm.onchange = () => { D.batiment = nm.value.trim(); dirtyD(); };
 }
 
+// ---------- Navigation : client (Fiche client | Sites) puis, dans un site, ses dossiers et leurs onglets ----------
+function cliNav(on) {
+  const mid = mainIdOf(D);
+  return `<nav class="clinav" id="cliNav" aria-label="Client"><a href="#/d/${mid}/fiche" class="${on === 'fiche' ? 'on' : ''}">Fiche client</a><a href="#/d/${mid}/sites" class="${on === 'sites' ? 'on' : ''}">Sites<span id="cliNb"></span></a></nav>`;
+}
+async function siteBar() {
+  const group = await sitesGroup(); if (!D || $('#siteBar')) return;
+  const k = siteKeyOf(D), s = sitesOf(group).find(x => x.key === k); const nav = $('nav.tabs'); if (!nav) return;
+  const ct = curTab(), ops = s ? s.ops : [D];
+  nav.insertAdjacentHTML('beforebegin', `<div id="siteBar"><div class="small muted">Site</div><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:17px">${esc(siteNameOf(D))}</b><span class="small muted">${esc((D.travaux || {}).adresse || '')}</span></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${ops.map(d => `<a class="opchip ${d.id === D.id ? 'on' : ''}" href="#/d/${d.id}/${ct}">${esc(d.fiche || (d.secteur === 'libre' ? 'Devis libre' : 'Opération à choisir'))} <span class="muted">${esc(d.ref)}</span></a>`).join('')}<button class="opchip add" type="button" id="siteOpAdd">+ Nouveau devis sur ce site</button></div></div>`);
+  const sb = $('#siteBar'); $$('#app .dstat, #app .trackwrap').forEach(x => sb.appendChild(x));
+  const st = $('#app .dstat'); if (st) st.style.marginTop = '10px';
+  $('#siteOpAdd').onclick = () => siteForm({ from: D.id, nom: siteNameOf(D), adresse: (D.travaux || {}).adresse || '', travaux: D.travaux });
+  const nb = $('#cliNb'); if (nb) nb.textContent = ` (${sitesOf(group).length})`;
+}
+
 const _dossierSites = renderDossier;
 renderDossier = function (tab) {
   if (typeof ME === 'undefined' || !ME) { whoami().then(() => renderDossier(tab)); return; }
   if (!isStaff()) return _dossierSites(tab);
   const main = isMainD(D), empty = main && !ownSite(D);
-  if (!tab || (tab === 'client' && empty)) { tab = empty ? 'fiche' : (tab || 'client'); if (location.hash.split('/')[3] !== tab) { history.replaceState(null, '', `#/d/${D.id}/${tab}`); } }
-  const isF = tab === 'fiche';
-  _dossierSites(isF ? 'client' : tab);
+  if ((tab === 'fiche' || tab === 'sites') && !main) { location.replace(`#/d/${D.groupe}/${tab}`); return; }
+  if (!tab || (empty && !['fiche', 'sites', 'fil', 'opportunites', 'taches', 'documents'].includes(tab))) { tab = empty ? 'fiche' : 'client'; history.replaceState(null, '', `#/d/${D.id}/${tab}`); }
+  const lvl1 = tab === 'fiche' || tab === 'sites';
+  _dossierSites(lvl1 ? 'client' : tab);
   const nav = $('nav.tabs');
-  if (nav && !nav.querySelector('[data-fiche]')) {
-    const cl = [...nav.querySelectorAll('a')].find(x => x.getAttribute('href').endsWith('/client'));
-    const a = document.createElement('a'); a.href = `#/d/${mainIdOf(D)}/fiche`; a.dataset.fiche = '1'; a.textContent = 'Fiche client';
-    if (cl) { cl.textContent = 'Site & travaux'; cl.insertAdjacentElement('beforebegin', a); } else nav.prepend(a);
-    if (isF) { nav.querySelectorAll('a').forEach(x => { x.classList.remove('on'); x.removeAttribute('aria-current'); }); a.classList.add('on'); a.setAttribute('aria-current', 'page'); }
-    // fiche client sans site propre : seuls la fiche, le fil, les opportunités, les tâches et les documents ont un sens
-    if (empty) nav.querySelectorAll('a').forEach(x => { const k = x.getAttribute('href').split('/')[3]; if (!['fiche', 'fil', 'opportunites', 'taches', 'documents'].includes(k)) x.remove(); });
+  if (nav) { const cl = [...nav.querySelectorAll('a')].find(x => /\/client$/.test(x.getAttribute('href'))); if (cl) cl.textContent = 'Site & travaux'; }
+  const head = $('#app .dhead') || $('#app h1');
+  if (head && !$('#cliNav')) (head.closest('.dhead') || head).insertAdjacentHTML('afterend', cliNav(lvl1 ? tab : 'sites'));
+  if (lvl1 || empty) {
+    // niveau client : pas d'étapes, de statut ni d'onglets de dossier
+    $$('#app .trackwrap, #app .dstat, #app .dhead .figs, #app nav.tabs, #mdTag').forEach(x => x.remove());
+    const meta = $('#app .dhead .meta'); if (meta) meta.innerHTML = `Fiche client${D.client.siren ? ', SIREN ' + esc(D.client.siren) : ''}${D.client.siege ? ', ' + esc(D.client.siege) : ''}`;
+    if (tab === 'fiche') tabFiche(); else if (tab === 'sites') { $('#tab').innerHTML = '<p class="muted">Chargement des sites…</p>'; tabSites(); }
+    sitesGroup().then(g => { const nb = $('#cliNb'); if (nb) nb.textContent = ` (${sitesOf(g).length})`; });
+  } else {
+    if (tab === 'client') tabSite();
+    const tg = $('#mdTag'); if (tg) tg.remove();
+    siteBar();
   }
-  // en-tête : fiche client ou dossier de travaux, avec le QPV
-  const meta = $('#app .dhead .meta, #app h1 + div.small');
-  if (meta && !$('#siteMeta')) {
-    const q = (D.travaux || {}).qpv;
-    if (empty) meta.innerHTML = `<b>${esc(D.ref)}</b>, fiche client`;
-    meta.insertAdjacentHTML('beforeend', `<span id="siteMeta">${!empty && q ? (q.dans ? ` <span class="pill g">En QPV : ${esc(q.nom)}</span>` : ' <span class="pill">Hors QPV</span>') : ''}${!main && !$('#mdTag') ? ` <a class="small" href="#/d/${D.groupe}/fiche">Fiche client</a>` : ''}</span>`);
-  }
-  if (isF) tabFiche();
-  else if (tab === 'client') tabSite();
   sitesSync();
 };
-
-// le contrôle « champ à compléter » cherche aussi dans la fiche client
-document.head.insertAdjacentHTML('beforeend', '<style>#siteHead .btn{margin-right:4px}</style>');
+document.head.insertAdjacentHTML('beforeend', `<style>
+#siteHead .btn{margin-right:4px}
+.clinav{display:flex;gap:4px;margin:14px 0 6px;border-bottom:2px solid var(--color-line,#e5e7eb)}
+.clinav a{padding:10px 18px;font-weight:700;font-size:16px;color:var(--color-ink-2,#475569);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-2px}
+.clinav a.on{color:var(--color-ink,#0f172a);border-bottom-color:var(--color-accent,#84cc16)}
+#siteBar{margin:12px 0 4px;padding:12px 16px;border-radius:10px;background:var(--color-surface-2,#f1f5f9)}
+.opchip{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border-radius:999px;border:1px solid var(--color-line,#cbd5e1);background:#fff;font:inherit;font-size:14px;color:inherit;text-decoration:none;cursor:pointer}
+.opchip.on{border-color:var(--color-ink,#0f172a);font-weight:700}.opchip.add{border-style:dashed}
+.site-b{margin-bottom:14px}
+</style>`);
 
 // Coordonnées de la carte, du cadastre, de la BDNB et du QPV : toujours celles de l'adresse du site, jamais celles du siège.
 // L'adresse géolocalisée est mémorisée (geoFor) ; si l'adresse saisie change, on la relocalise.
@@ -156,14 +175,15 @@ applyAddressText = async function (q) { if (curTab() === 'fiche') return; return
 function siteForm(pref) {
   const old = $('#siteForm'); if (old) old.remove();
   const p = pref || {};
-  $('#sitesCard').insertAdjacentHTML('afterend', `<div class="card" id="siteForm"><h2>${p.from ? 'Nouvelle opération sur ' + esc(p.nom || 'ce site') : 'Nouveau site'}</h2>
+  const anc = $('#sitesCard'), html = `<div class="card" id="siteForm"><h2>${p.from ? 'Nouveau devis sur ' + esc(p.nom || 'ce site') : 'Nouveau site'}</h2>
     <p class="sub">Chaque site a son propre dossier : adresse, carte, BDNB, QPV, opération, devis, visite technique, fil d'actualités et documents. L'opération peut se choisir plus tard.</p>
     <div class="grid g3"><label class="f">Nom du site<input id="sfNom" value="${esc(p.nom || '')}" placeholder="ex. Entrepôt de Lille, Résidence Les Lilas"></label>
       <label class="f wide">Adresse du site<div class="sug"><input id="sfAdr" value="${esc(p.adresse || '')}" placeholder="Numéro, rue, ville" autocomplete="off"><div class="list hide" id="sfSug"></div></div></label></div>
     <div class="grid g3"><label class="f">Type d'opérations CEE<select id="sfType"><option value="">À choisir plus tard</option>${(typeof TYPES_OP !== 'undefined' ? TYPES_OP : []).map(x => `<option value="${esc(x[0])}">${esc(x[1])}</option>`).join('')}</select></label>
       <label class="f">Fiche CEE<select id="sfFiche"><option value="">À choisir plus tard</option></select></label>
       <label class="f">Délégataire<select id="sfDel">${['', ...S.delegataires.map(x => x.nom)].map(x => `<option ${x === D.delegataire ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label></div>
-    <div class="row" style="margin-top:10px"><button class="btn p" type="button" id="sfGo">Créer le site</button><button class="btn s" type="button" id="sfNo">Annuler</button></div></div>`);
+    <div class="row" style="margin-top:10px"><button class="btn p" type="button" id="sfGo">${p.from ? 'Créer le devis' : 'Créer le site'}</button><button class="btn s" type="button" id="sfNo">Annuler</button></div></div>`;
+  if (anc) anc.insertAdjacentHTML('afterend', html); else $('#tab').insertAdjacentHTML('afterbegin', html);
   let pick = p.travaux || null;
   sugBox('#sfAdr', '#sfSug', async q => (await lookup('adresse', { q })).map(a => ({ label: `${esc(a.label)}<div class="small muted">${esc(a.context || '')}</div>`, v: a })), a => { pick = a; $('#sfAdr').value = a.label; });
   $('#sfAdr').addEventListener('input', () => { pick = null; });
@@ -198,6 +218,6 @@ async function siteCreate(o) {
     suivi: { steps: { qualif: { date: today() } }, prevals: [], cofrac: [] }, docs: {}, decl: { ndd: {}, devis: {} }, delegataire: o.del || '', be: D.be || ''
   };
   if (typeof secteurOfFiche === 'function' && nd.fiche) nd.secteur = secteurOfFiche(nd.fiche);
-  try { await api('save', { body: nd }); MD_LIST = null; toast('Site créé : ' + o.nom + ' (' + nd.ref + ')'); location.hash = `#/d/${nd.id}/client`; }
+  try { await api('save', { body: nd }); MD_LIST = null; toast((o.from ? 'Devis créé sur ' : 'Site créé : ') + o.nom + ' (' + nd.ref + ')'); SITES_GROUP = null; location.hash = `#/d/${nd.id}/${o.from && nd.fiche ? 'devis' : 'client'}`; }
   catch (e) { toast(e.message); }
 }
