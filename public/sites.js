@@ -134,6 +134,17 @@ renderDossier = function (tab) {
     const tg = $('#mdTag'); if (tg) tg.remove();
     siteBar();
   }
+  // fil d'Ariane avec boutons de retour
+  const back = $('#app a.back');
+  if (back && !$('#crumbs')) {
+    const mid = mainIdOf(D), nm = esc(D.client.raison || 'Client');
+    const parts = [`<a href="#/">Tous les dossiers</a>`, `<a href="#/d/${mid}/fiche">${nm}</a>`];
+    if (tab !== 'fiche') parts.push(`<a href="#/d/${mid}/sites">Sites</a>`);
+    if (!lvl1) parts.push(`<span>${esc(siteNameOf(D))}</span>`, `<span>${esc(D.fiche || D.ref)}</span>`);
+    const up = lvl1 ? (tab === 'sites' ? `#/d/${mid}/fiche` : '#/') : `#/d/${mid}/sites`;
+    back.outerHTML = `<div id="crumbs" class="small"><button type="button" class="btn s" id="crBack" title="Page précédente">← Retour</button><a class="btn s" href="${up}">${lvl1 ? (tab === 'sites' ? '↑ Fiche client' : '↑ Tous les dossiers') : '↑ Liste des sites'}</a><span class="crumbs">${parts.join(' <span class="muted">›</span> ')}</span></div>`;
+    $('#crBack').onclick = () => { if (history.length > 1) history.back(); else location.hash = up; };
+  }
   sitesSync();
 };
 document.head.insertAdjacentHTML('beforeend', `<style>
@@ -145,6 +156,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .opchip{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border-radius:999px;border:1px solid var(--color-line,#cbd5e1);background:#fff;font:inherit;font-size:14px;color:inherit;text-decoration:none;cursor:pointer}
 .opchip.on{border-color:var(--color-ink,#0f172a);font-weight:700}.opchip.add{border-style:dashed}
 .site-b{margin-bottom:14px}
+#crumbs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}#crumbs .crumbs{margin-left:6px;color:var(--color-ink-2,#475569)}#crumbs .crumbs a{color:inherit}
 </style>`);
 
 // Coordonnées de la carte, du cadastre, de la BDNB et du QPV : toujours celles de l'adresse du site, jamais celles du siège.
