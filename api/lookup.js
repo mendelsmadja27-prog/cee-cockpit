@@ -1,4 +1,6 @@
 import { auth, send } from './_lib.js';
+import zlib from 'node:zlib';
+import fs from 'node:fs';
 
 // Recherches sur les API publiques : Annuaire des entreprises, Géoplateforme (BAN), IGN altimétrie, BDNB
 async function j(url) {
@@ -29,6 +31,58 @@ const inPolys = (pt, polys) => polys.some(p => inRing(pt, p[0]) && !p.slice(1).s
 function distM(a, b) { const kx = 111320 * Math.cos(a[1] * Math.PI / 180); return Math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * 110574); }
 const parcelOut = f => ({ idu: f.properties.idu, section: f.properties.section, numero: f.properties.numero, commune: f.properties.nom_com, insee: f.properties.code_insee, contenance: f.properties.contenance, polys: clean(polysOf(f.geometry)) });
 async function parcelsAt(geom) { const d = await j(`https://apicarto.ign.fr/api/cadastre/parcelle?geom=${encodeURIComponent(JSON.stringify(geom))}`); return (d.features || []).map(parcelOut); }
+
+
+// --- Quartiers prioritaires de la politique de la ville (QPV 2024, ANCT, data.gouv.fr) ---
+// Fichier national WGS84 (hexagone + outre-mer) extrait du zip publié par l'ANCT, gardé en mémoire et dans /tmp.
+const QPV_URL = 'https://www.data.gouv.fr/api/1/datasets/r/942d4ee8-8142-4556-8ea1-335537ce1119';
+const QPV_FILE = 'QP2024_France_Hexagonale_Outre_Mer_WGS84.geojson';
+let QPV = null;
+function unzipEntry(buf, want) {
+  let e = buf.length - 22; while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('zip illisible');
+  let o = buf.readUInt32LE(e + 16); const n = buf.readUInt16LE(e + 10);
+  for (let i = 0; i < n; i++) {
+    const meth = buf.readUInt16LE(o + 10), cs = buf.readUInt32LE(o + 20), nl = buf.readUInt16LE(o + 28), el = buf.readUInt16LE(o + 30), cl = buf.readUInt16LE(o + 32), lo = buf.readUInt32LE(o + 42);
+    const name = buf.toString('utf8', o + 46, o + 46 + nl);
+    if (name.endsWith(want)) {
+      const d = lo + 30 + buf.readUInt16LE(lo + 26) + buf.readUInt16LE(lo + 28), raw = buf.subarray(d, d + cs);
+      return meth === 8 ? zlib.inflateRawSync(raw) : raw;
+    }
+    o += 46 + nl + el + cl;
+  }
+  throw new Error(want + ' absent du zip');
+}
+async function qpvLoad() {
+  if (QPV) return QPV;
+  try { QPV = JSON.parse(fs.readFileSync('/tmp/qpv.json', 'utf8')); return QPV; } catch (_) { }
+  const r = await fetch(QPV_URL, { headers: { 'User-Agent': 'cee-cockpit/1.0' } });
+  if (!r.ok) throw new Error(`${r.status} sur data.gouv.fr (QPV)`);
+  const g = JSON.parse(unzipEntry(Buffer.from(await r.arrayBuffer()), QPV_FILE).toString('utf8'));
+  QPV = g.features.map(f => {
+    const p = f.properties || {}, polys = clean(polysOf(f.geometry)); let b = [180, 90, -180, -90];
+    for (const q of polys) for (const c of q[0]) { b = [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[0]), Math.max(b[3], c[1])]; }
+    return { code: p.code_qp, nom: p.lib_qp, com: p.lib_com, insee: p.insee_com, dep: p.insee_dep, b, polys };
+  });
+  try { fs.writeFileSync('/tmp/qpv.json', JSON.stringify(QPV)); } catch (_) { }
+  return QPV;
+}
+function segDist(p, a, b) { // distance en mètres d'un point à un segment (approximation locale)
+  const kx = 111320 * Math.cos(p[1] * Math.PI / 180), ky = 110574;
+  const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * ky, bx = (b[0] - p[0]) * kx, by = (b[1] - p[1]) * ky;
+  const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}
+async function qpvAt(lo, la) {
+  const all = await qpvLoad(), pt = [lo, la], m = 0.006;
+  const near = all.filter(q => lo >= q.b[0] - m && lo <= q.b[2] + m && la >= q.b[1] - m && la <= q.b[3] + m);
+  const out = q => ({ code: q.code, nom: q.nom, commune: q.com, dep: q.dep, polys: q.polys });
+  const hit = near.find(q => inPolys(pt, q.polys));
+  if (hit) return { dans: true, qp: out(hit), distance: 0, total: all.length };
+  let best = null;
+  for (const q of near) for (const pl of q.polys) for (const r of pl) for (let i = 1; i < r.length; i++) { const d = segDist(pt, r[i - 1], r[i]); if (!best || d < best.d) best = { d, q }; }
+  return { dans: false, proche: best && best.d <= 400 ? Object.assign(out(best.q), { distance: Math.round(best.d) }) : null, total: all.length };
+}
 
 export default async function handler(req, res) {
   const me = await auth(req); if (!me || me.role === 'apporteur') return send(res, 401, { error: 'Clé d\'accès invalide' });
@@ -90,6 +144,10 @@ export default async function handler(req, res) {
         return { id: p.cleabs, usage: p.usage_1 || '', usage2: p.usage_2 || '', nature: p.nature || '', hauteur: p.hauteur, hFaitage: hF, etages: p.nombre_d_etages, leger: !!p.construction_legere, emprise: Math.round(polysArea(polys) * 10) / 10, c, dist: c ? Math.round(distM([lo, la], c)) : null, inParcel: !!(parcelle && c && inPolys(c, parcelle.polys)), atPoint: inPolys([lo, la], polys), polys };
       }).filter(b => b.polys.length && b.etat !== 'En projet');
       return send(res, 200, { parcelle, batiments });
+    }
+    if (type === 'qpv') {
+      const lo = +lon, la = +lat; if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
+      return send(res, 200, Object.assign(await qpvAt(lo, la), { source: 'QPV 2024, ANCT (data.gouv.fr)' }));
     }
     if (type === 'parcelles') {
       const pts = String(req.query.pts || '').split(';').map(x => x.split(',').map(Number)).filter(x => x.length === 2 && x.every(isFinite)).slice(0, 60);
