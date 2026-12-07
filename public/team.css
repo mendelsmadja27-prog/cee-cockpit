@@ -1,0 +1,34 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full · team, agenda and devis screens, tokens from style.css */
+/* Équipe, tâches, agenda */
+#meName{margin-right:var(--space-2)}
+nav.tabs .delbtn{margin-left:auto;align-self:center}
+.todo{margin:0 0 var(--space-6)}
+.todo h2{font-size:16px;margin-bottom:var(--space-2)}
+.tasks{list-style:none;margin:0;padding:0;border-top:1.5px solid var(--color-ink)}
+.tasks li{display:grid;grid-template-columns:150px minmax(0,1fr) 180px 100px auto;gap:var(--space-3);align-items:center;padding:var(--space-3) var(--space-2);border-bottom:1px solid var(--color-rule-2)}
+.tasks .what{display:flex;flex-direction:column;min-width:0}
+.tasks .what a{font-size:13px;color:var(--color-muted);text-decoration:none}
+.tasks .what a:hover{color:var(--color-brand)}
+.tasks .when{font-size:13.5px;color:var(--color-ink-2)}
+.tasks li.late .when{color:var(--color-bad);font-weight:700}
+.tasks li.done{color:var(--color-muted)}
+.tasks li.done b{font-weight:500;text-decoration:line-through}
+tr.late td:first-child{color:var(--color-bad);font-weight:700}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--space-2);margin:var(--space-4) 0 var(--space-8)}
+.day{background:var(--color-surface);border:1px solid var(--color-rule);border-radius:var(--r);padding:var(--space-3);min-height:180px;min-width:0}
+.day.today{border-color:var(--color-brand);box-shadow:inset 0 3px 0 var(--color-brand)}
+.day h2{font-size:13px;font-weight:700;color:var(--color-ink-2);margin:0 0 var(--space-2);text-transform:none;font-variation-settings:"wdth" 100}
+.ev{display:flex;flex-direction:column;gap:2px;padding:var(--space-2);margin-bottom:var(--space-2);border-radius:var(--r-s);background:var(--color-brand-soft);color:var(--color-ink);text-decoration:none;font-size:13px;min-width:0}
+.ev b{font-size:13px;overflow-wrap:anywhere}
+.ev span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev.vt{background:var(--color-green-soft)}
+.ev.done{opacity:.6}
+.ev:hover{outline:1.5px solid var(--color-brand)}
+.keybox code{font-size:16px;font-weight:700;background:var(--color-surface);padding:var(--space-1) var(--space-2);border-radius:var(--r-s);user-select:all}
+@media (max-width:900px){.week{grid-template-columns:1fr}.day{min-height:0}.tasks li{grid-template-columns:1fr auto;}.tasks .who,.tasks .when{font-size:13px}}
+/* Devis */
+.dvt td{vertical-align:top}
+.dvt tr.cee td{background:var(--color-paper)}
+.dvt details{margin-top:var(--space-1)}
+.dvt summary{cursor:pointer;color:var(--color-brand-2)}
+.dvt textarea{margin-top:var(--space-1);font-size:13px}

@@ -1,0 +1,59 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
+ * paper: #F5F7F4 · accent: #2A5499 · display: Archivo (wide cut) · body: Archivo
+ * nav: kept (white top bar, green rule) · signature: the dossier track, fifteen CEE steps grouped in five phases, on every dossier and in the ledger · states: loading, empty, error, full
+ * axes: green-grey paper/wide grotesque/Inertium blue · posture: restrained, blue for action and current step, green for done · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: V, the long forms stay the owner's; the ledger and the track carry the identity */
+/* Hallmark · dismissed F4 · only .btn.p is filled; .btn is a white outline button and .ph button a small photo delete control */
+/* Hallmark · waive 24b · the -3px tab offset and the -13px step dot offset · they sit the underline on the green bar rule and centre each step dot on its line */
+/* Hallmark · dismissed F24 · the suggestion list border is transparent, elevation comes from the shadow alone */
+/* Recomposition : chargée après style.css, garde ses jetons */
+body{font-size:15px}
+h1{font-size:30px}
+/* Écrans recomposés */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-4);flex-wrap:wrap;margin-bottom:var(--space-5)}
+.pagehead input{width:280px}
+.figs{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-8);margin:0 0 var(--space-6);padding:0}
+.figs>div{min-width:0}
+.figs dt{font-size:13px;color:var(--color-muted);font-weight:600}
+.figs dd{margin:0;font-size:26px;line-height:1.2;font-weight:800;font-variation-settings:"wdth" 112;color:var(--color-ink);white-space:nowrap}
+.figs dd small{font-size:14px;font-weight:500;color:var(--color-muted);font-variation-settings:"wdth" 100}
+.figs .pos dd{color:var(--color-green-dk)}
+.figs.compact{gap:var(--space-6);margin:0}
+.figs.compact dd{font-size:22px}
+.pipe{list-style:none;margin:0 0 var(--space-6);padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-1)}
+.pipe li{display:flex;align-items:baseline;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-top:4px solid var(--color-rule);font-size:13.5px;color:var(--color-muted)}
+.pipe li.on{border-top-color:var(--color-brand);color:var(--color-ink)}
+.pipe .n{font-size:20px;font-weight:800;font-variation-settings:"wdth" 112}
+.ledger{background:transparent}
+.ledger td{font-size:14px;padding:var(--space-3) var(--space-2)}
+.ledger tbody tr[data-q]{cursor:pointer}
+.ledger tbody tr[data-q]:hover td{background:var(--color-brand-soft)}
+.ledger tr.grp th{font-size:14px;font-weight:750;color:var(--color-ink);border-bottom:1px solid var(--color-rule);padding:var(--space-6) var(--space-2) var(--space-2);font-variation-settings:"wdth" 112}
+.ledger tr.grp th .muted{font-weight:500;font-size:13px;font-variation-settings:"wdth" 100}
+.rowlink{color:var(--color-ink);text-decoration:none}
+.rowlink:hover{color:var(--color-brand);text-decoration:underline}
+.back{display:inline-block;color:var(--color-muted);text-decoration:none;margin-bottom:var(--space-2)}
+.back:hover{color:var(--color-brand)}
+.dhead{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--space-6);flex-wrap:wrap}
+.dtitle{min-width:0;flex:1}
+.meta{margin:var(--space-1) 0 0;color:var(--color-muted);font-size:14px}
+.meta b{color:var(--color-ink-2)}
+.trackwrap{margin-top:var(--space-5)}
+.trackwrap .track{margin:0}
+.phases{display:grid;gap:var(--space-1);margin-top:var(--space-2);font-size:12.5px;color:var(--color-muted)}
+.phases span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.phases .done{color:var(--color-green-dk)}
+.phases .cur{color:var(--color-brand);font-weight:700}
+.trackwrap .trackl{display:block;margin:var(--space-2) 0 0;font-size:14px;color:var(--color-muted)}
+.empty{padding:var(--space-8) 0;max-width:52ch}
+.empty h2{font-size:20px}
+.sk{display:grid;gap:var(--space-3)}
+.sk>div{background:var(--color-rule-2);border-radius:var(--r-s);height:44px}
+.sk .sk-h{height:36px;width:40%}
+@media (prefers-reduced-motion:no-preference){.sk>div{animation:skp 1.2s ease-in-out infinite alternate}}
+@keyframes skp{from{opacity:1}to{opacity:.5}}
+/* Une carte ne contient pas d'autre carte */
+.card .kpis{border:none;background:transparent;border-radius:0;border-top:1px solid var(--color-rule);border-bottom:1px solid var(--color-rule);margin:var(--space-3) 0 var(--space-4)}
+.card .cellcard{border:none;border-top:1px solid var(--color-rule);border-radius:0;padding:var(--space-4) 0;margin:var(--space-3) 0}
+@media (max-width:900px){.top{flex-wrap:nowrap;overflow-x:auto;gap:0}.top>b{margin-right:var(--space-3)}#top>b span,#top .save{display:none}.top a{white-space:nowrap}.ledger td[data-l]::before{content:attr(data-l) ' ';color:var(--color-muted);font-size:12.5px}.pipe{grid-template-columns:repeat(2,minmax(0,1fr))}.pagehead input{width:100%}.ledger thead{display:none}.ledger tr[data-q]{display:grid;grid-template-columns:1fr auto;gap:var(--space-1) var(--space-3);padding:var(--space-3) 0;border-bottom:1px solid var(--color-rule)}.ledger tr[data-q] td{border:none;padding:0}.ledger tr.grp,.ledger tr.grp th{display:block}h1{font-size:24px}}

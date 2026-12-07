@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Visite technique Inertium</title>
+<meta name="description" content="Formulaire de visite technique déstratification Inertium, relié au CRM.">
+<meta name="theme-color" content="#0f2a43">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{--navy:#0f2a43;--green:#8cc63f;--dgreen:#3f7d1a;--blue:#1f6fb5;--ink:#14212e;--mute:#566a7e;--line:#d3dce5;--bg:#f3f6f9;--card:#fff;--red:#c0262d;--amber:#b06a00}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;padding:10px 16px calc(10px) ;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.hrow{display:flex;align-items:center;gap:12px;max-width:760px;margin:0 auto}
+.hrow img{height:38px;background:#fff;border-radius:6px;padding:3px 6px}
+.hrow h1{font-size:16px;margin:0;font-weight:700;line-height:1.2}
+.hrow h1 small{display:block;font-weight:500;color:#b9c8d6;font-size:12px}
+nav{display:flex;gap:6px;max-width:760px;margin:10px auto 0;overflow-x:auto}
+nav button{flex:1;min-width:max-content;border:0;border-radius:999px;padding:8px 12px;font-size:13px;font-weight:700;background:#1d3d5c;color:#c9d5e0}
+nav button.on{background:var(--green);color:var(--navy)}
+main{max-width:760px;margin:0 auto;padding:16px 16px 120px}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 2px rgba(15,42,67,.06)}
+.card h2{font-size:17px;margin:0 0 12px;color:var(--navy);display:flex;align-items:center;gap:8px}
+.card h2 .n{background:var(--navy);color:#fff;border-radius:7px;font-size:13px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center}
+.card h3{font-size:15px;margin:16px 0 8px;color:var(--navy)}
+label.f{display:block;margin-bottom:12px}
+label.f>span{display:block;font-size:13px;font-weight:600;color:var(--mute);margin-bottom:4px}
+label.f>span b{color:var(--red)}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fbfcfd;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--blue);background:#fff}
+textarea{min-height:84px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+@media(max-width:420px){.row3{grid-template-columns:1fr 1fr}}
+.unit{position:relative}.unit input{padding-right:42px}.unit i{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--mute);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.chips label{display:inline-flex}
+.chips input{position:absolute;opacity:0;width:1px;height:1px}
+.chips span{border:1.5px solid var(--line);border-radius:999px;padding:9px 13px;font-size:14px;background:#fbfcfd;cursor:pointer;user-select:none}
+.chips input:checked+span{background:var(--navy);border-color:var(--navy);color:#fff}
+.chips input:focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
+.yn{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.yn>span{font-weight:600;font-size:15px}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden;flex:none}
+.seg label{display:inline-flex}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg span{padding:9px 16px;font-weight:700;font-size:14px;cursor:pointer;background:#fbfcfd}
+.seg input:checked+span{background:var(--navy);color:#fff}
+.hint{font-size:13px;border-radius:10px;padding:9px 12px;margin:-4px 0 12px}
+.hint.bad{background:#fde7e7;color:var(--red)}
+.hint.ok{background:#eaf5dd;color:var(--dgreen)}
+.hint.warn{background:#fff3df;color:var(--amber)}
+.app{border:1.5px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:#fbfcfd}
+.app .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:700;font-size:14px;color:var(--navy)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;padding:12px 16px;font:inherit;font-weight:700;font-size:15px;cursor:pointer}
+.btn.pri{background:var(--green);color:var(--navy)}
+.btn.sec{background:#e6edf3;color:var(--navy)}
+.btn.ghost{background:transparent;color:var(--red);padding:6px 8px;font-size:13px}
+.btn.wide{width:100%}
+.total{display:flex;justify-content:space-between;background:#eef4f9;border-radius:10px;padding:10px 12px;font-weight:700;color:var(--navy);margin-bottom:12px}
+.cellhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.cellhead h2{margin:0}
+.ph{margin-bottom:12px}
+.ph .lab{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600;margin-bottom:6px}
+.ph .add{display:inline-flex;align-items:center;gap:6px;background:#e6edf3;color:var(--navy);border-radius:10px;padding:8px 12px;font-size:13px;font-weight:700;cursor:pointer}
+.ph .add input{display:none}
+.ph .btns{display:flex;gap:6px}
+.ph .add.cam{background:var(--navy);color:#fff}
+.ph .add svg{width:16px;height:16px}
+.ph{border:1.5px dashed #b9c7d4;border-radius:12px;padding:10px 12px;background:#fbfcfd}
+.ph .lab>span{display:flex;flex-direction:column}
+.ph .lab small{font-weight:500;color:var(--mute);font-size:12px}
+.thumbs{margin-top:8px}
+.thumbs .tw{width:100%;display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px}
+.thumbs .tw .im{position:relative;width:64px;height:64px;border-radius:8px;overflow:hidden;flex:none;background:#dde5ec}
+.thumbs .tw input{font-size:14px;padding:8px 10px}
+.thumbs .tw .x{width:30px;height:30px;border-radius:50%;border:0;background:#fde7e7;color:var(--red);font-size:18px;line-height:1;flex:none;cursor:pointer}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px}
+
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+
+.sig{border:1.5px dashed #9fb0c0;border-radius:12px;background:#fff;touch-action:none;width:100%;height:170px;display:block}
+.sigbar{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--mute);margin:4px 0 14px}
+.foot{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));z-index:5}
+.foot .in{max-width:760px;margin:0 auto;display:flex;gap:10px}
+.foot .btn{flex:1}
+.err{background:#fde7e7;color:var(--red);border-radius:12px;padding:12px;margin-bottom:14px;font-size:14px}
+.ok-box{background:#eaf5dd;color:var(--dgreen);border-radius:12px;padding:14px;font-size:15px;margin-bottom:14px}
+.muted{color:var(--mute);font-size:13px}
+.brief{background:#fff7e6;border:1.5px solid #f0c27a;border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.brief h2{color:#7a4b00;font-size:16px;margin:0 0 6px;display:flex;gap:8px;align-items:center}
+.brief p{margin:0;white-space:pre-wrap;font-size:15px}
+.lookup{display:flex;gap:8px;align-items:stretch}.lookup input{flex:1}
+.legal{background:#f5f8fb;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.legal div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #e3e9ee}
+.legal div:last-child{border-bottom:0}.legal span{color:var(--mute)}.legal b{text-align:right}
+.chk1{display:flex;gap:10px;align-items:center;font-weight:600;margin:4px 0 12px}.chk1 input{width:22px;height:22px;flex:none}
+.prep{background:var(--navy);color:#fff;border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.prep h2{color:#fff;margin:0 0 4px;font-size:17px}.prep p{margin:0;color:#c9d5e0;font-size:14px}
+.linkbox{word-break:break-all;background:#f5f8fb;border-radius:10px;padding:10px;font-size:13px;margin:10px 0}
+.typesel{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.typesel label{display:block}
+.typesel input{position:absolute;opacity:0;width:1px;height:1px}
+.typesel span{display:block;border:2px solid var(--line);border-radius:14px;padding:14px 12px;background:#fbfcfd;cursor:pointer;min-height:84px}
+.typesel span b{display:block;font-size:16px;color:var(--navy)}
+.typesel span small{display:block;color:var(--mute);font-size:13px;margin-top:3px}
+.typesel input:checked+span{border-color:var(--green);background:#f2f8ea;box-shadow:0 0 0 2px var(--green) inset}
+.typesel input:focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
+body[data-type="IND-BA-110"] [data-only="TER"],body[data-type="BAT-TH-142"] [data-only="IND"]{display:none!important}
+.sent{position:fixed;inset:0;background:var(--bg);z-index:30;display:flex;align-items:center;justify-content:center;padding:24px}
+.sent .box{background:#fff;border-radius:16px;padding:24px;max-width:420px;text-align:center}
+.sent h2{color:var(--dgreen);margin:0 0 8px}
+.busy{position:fixed;inset:0;background:rgba(15,42,67,.7);color:#fff;display:none;align-items:center;justify-content:center;z-index:20;font-weight:700;font-size:17px;text-align:center;padding:20px}
+.busy.on{display:flex}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow"><img src="/mark.png" alt="Inertium" width="192" height="36"><h1>Visite technique<small id="hsub">Déstratification d’air · choisissez le type de visite</small></h1></div>
+  <nav id="tabs"><button data-t="0" class="on">1. Site</button><button data-t="1">2. Cellules</button><button data-t="2">3. Électricité &amp; accès</button><button data-t="3">4. Envoi</button></nav>
+</header>
+<main>
+<!-- STEP 1 -->
+<section data-step="0">
+  <div id="prepBanner" class="prep hide"><h2>Préparation de la visite</h2><p>Espace réservé au bureau. Renseignez le client et ce que vous savez déjà, ajoutez vos consignes, puis créez le lien à envoyer au technicien.</p></div>
+  <div class="card prepOnly hide"><h2>Consignes et lien du technicien</h2>
+    <label class="f"><span>Message affiché au technicien avant sa visite</span><textarea name="consignes" style="min-height:120px" placeholder="ex. : demander M. Dupont à l’accueil, accès chaufferie par l’arrière, vérifier la hauteur du bâtiment B…"></textarea></label>
+    <p class="muted" id="fileWarn" style="margin:0 0 10px"></p><button type="button" class="btn pri wide" id="mkLink">Créer le lien pour le technicien</button>
+    <div id="linkOut" class="hide"><div class="linkbox" id="linkTxt"></div>
+      <div class="row"><button type="button" class="btn sec" id="cpLink">Copier le lien</button><a class="btn sec" id="waLink" target="_blank" rel="noopener">WhatsApp</a></div>
+      <div class="row" style="margin-top:10px"><a class="btn sec" id="smsLink">SMS</a><a class="btn sec" id="mailLink">E-mail</a></div></div>
+  </div>
+  <div id="resume" class="brief hide" style="background:#eef4f9;border-color:#b9c8d6"><h2 style="color:var(--navy)">Une visite non envoyée a été trouvée</h2><p style="margin-bottom:10px">Voulez-vous la reprendre ou commencer une visite vierge ?</p><div class="row"><button type="button" class="btn pri" id="resumeYes">Reprendre</button><button type="button" class="btn sec" id="resumeNo">Visite vierge</button></div></div>
+  <div id="brief" class="brief hide"><h2>Consignes du bureau</h2><p id="briefText"></p></div>
+  <div class="card"><h2>Type de visite <b style="color:var(--red)">*</b></h2>
+    <div class="typesel">
+      <label><input type="radio" name="typeSite" value="IND-BA-110"><span><b>Usine</b><small>Bâtiment industriel · IND-BA-110</small></span></label>
+      <label><input type="radio" name="typeSite" value="BAT-TH-142"><span><b>Bâtiment tertiaire</b><small>Commerce, sport, loisirs… · BAT-TH-142</small></span></label>
+    </div>
+  </div>
+  <div class="card"><h2><span class="n">1</span>Informations générales</h2>
+    <div class="row"><label class="f"><span>Date de la visite <b>*</b></span><input type="date" name="date" required></label>
+    <label class="f"><span>Heure d’arrivée</span><input type="time" name="heure"></label></div>
+    <label class="f"><span>Technicien Inertium <b>*</b></span><input name="technicien" required autocomplete="name"></label>
+    <label class="f"><span>Nom du client (identique au CRM) <b>*</b></span><input name="client" required></label>
+    <label class="f"><span>N° de dossier</span><input name="dossier"></label>
+  </div>
+  <div class="card"><h2><span class="n">2</span>Entreprise</h2>
+    <label class="f"><span>SIRET</span><div class="lookup"><input name="siret" inputmode="numeric" maxlength="17" placeholder="14 chiffres"><button type="button" class="btn pri" id="sirLook">Rechercher</button></div></label>
+    <div id="sirMsg" class="hint hide"></div>
+    <label class="f"><span>Raison sociale</span><input name="raisonSociale"></label>
+    <div class="row"><label class="f"><span>SIREN</span><input name="siren" inputmode="numeric"></label><label class="f"><span>Forme juridique</span><input name="formeJuridique"></label></div>
+    <div class="row"><label class="f"><span>Code NAF / APE</span><input name="naf"></label><label class="f"><span>Date de création</span><input name="dateCreation"></label></div>
+    <div class="row"><label class="f"><span>N° TVA intracommunautaire</span><input name="tva"></label><label class="f"><span>Effectif</span><input name="effectif"></label></div>
+    <label class="f"><span>Dirigeant(s)</span><input name="dirigeants"></label>
+    <label class="f"><span>Adresse du siège social</span><input name="siegeAdresse"></label>
+    <div class="row"><label class="f"><span>Code postal du siège</span><input name="siegeCp" inputmode="numeric"></label><label class="f"><span>Ville du siège</span><input name="siegeVille"></label></div>
+  </div>
+  <div class="card"><h2><span class="n">3</span>Adresse des travaux</h2>
+    <label class="chk1"><input type="checkbox" id="sameAddr">Identique au siège social</label>
+    <label class="f"><span>Adresse des travaux <b>*</b></span><input name="adresse" required autocomplete="street-address"></label>
+    <div class="row"><label class="f"><span>Code postal</span><input name="cp" inputmode="numeric" maxlength="5"></label>
+    <label class="f"><span>Ville</span><input name="ville"></label></div>
+    <label class="f"><span>SIRET de l’établissement des travaux (si différent)</span><input name="siretTravaux" inputmode="numeric"></label>
+    <div data-photos="site.facade" data-label="Façade du bâtiment" data-help="Vue d’ensemble depuis l’extérieur, enseigne visible si possible"></div>
+  </div>
+  <div class="card"><h2><span class="n">4</span>Contact sur site</h2>
+    <div class="row"><label class="f"><span>Nom et prénom</span><input name="contactNom"></label>
+    <label class="f"><span>Fonction</span><input name="contactFonction"></label></div>
+    <div class="row"><label class="f"><span>Téléphone</span><input name="contactTel" type="tel"></label>
+    <label class="f"><span>E-mail</span><input name="contactMail" type="email"></label></div>
+  </div>
+  <div class="card techOnly"><h2><span class="n">5</span>Préparation</h2>
+    <p class="muted" style="margin-top:0">Relevez le plan de chaque cellule (Polycam ou papier) et ajoutez-le dans l’étape 2.</p>
+    <div class="yn"><span>Plans préparés pour chaque cellule ?</span><div class="seg"><label><input type="radio" name="plans" value="Oui"><span>Oui</span></label><label><input type="radio" name="plans" value="Non"><span>Non</span></label></div></div>
+  </div>
+</section>
+
+<!-- STEP 2 -->
+<section data-step="1" class="hide">
+  <div id="cells"></div>
+  <button type="button" class="btn sec wide" id="addCell">+ Ajouter une cellule</button>
+</section>
+
+<!-- STEP 3 -->
+<section data-step="2" class="hide">
+  <div class="card"><h2><span class="n">6</span>Installation électrique</h2>
+    <div class="row"><label class="f"><span>Nombre de compteurs</span><input name="nbCompteurs" inputmode="numeric"></label>
+    <label class="f"><span>Puissance souscrite</span><div class="unit"><input name="puissSouscrite" inputmode="decimal"><i>kVA</i></div></label></div>
+    <label class="f"><span>N° PDL / PRM (si visible)</span><input name="pdl" inputmode="numeric"></label>
+    <label class="f"><span>Emplacement des tableaux / disjoncteurs</span><input name="tableaux"></label>
+    <div data-photos="site.compteurs" data-label="Compteur(s) électrique(s)"></div>
+    <div data-photos="site.disjoncteurs" data-label="Disjoncteur(s) / tableaux"></div>
+  </div>
+  <div class="card"><h2><span class="n">7</span>Conditions d’intervention</h2>
+    <label class="f"><span>Accès en hauteur</span></label>
+    <div class="chips" data-multi="acces"><label><input type="checkbox" value="Nacelle nécessaire"><span>Nacelle nécessaire</span></label><label><input type="checkbox" value="Échafaudage"><span>Échafaudage</span></label><label><input type="checkbox" value="Échelle suffisante"><span>Échelle suffisante</span></label></div>
+    <label class="f"><span>Sol / circulation</span></label>
+    <div class="chips" data-multi="sol"><label><input type="checkbox" value="Béton lisse"><span>Béton lisse</span></label><label><input type="checkbox" value="Racks / rayonnages"><span>Racks / rayonnages</span></label><label><input type="checkbox" value="Encombré"><span>Encombré</span></label><label><input type="checkbox" value="Zone ATEX"><span>Zone ATEX</span></label></div>
+    <label class="f"><span>Horaires d’activité du site</span><input name="horaires" placeholder="ex. : 7h-17h du lundi au vendredi"></label>
+    <label class="f"><span>Créneaux possibles pour les travaux</span><input name="creneaux"></label>
+    <label class="f"><span>Contraintes particulières</span><textarea name="contraintes" placeholder="Sécurité, accès, co-activité…"></textarea></label>
+  </div>
+  <div class="card"><h2><span class="n">8</span>Observations du technicien</h2>
+    <label class="f"><span>Observations</span><textarea name="observations" style="min-height:120px"></textarea></label>
+  </div>
+</section>
+
+<!-- STEP 4 -->
+<section data-step="3" class="hide">
+  <div id="errBox" class="err hide"></div>
+  <div id="okBox" class="ok-box hide"></div>
+  <div class="card"><h2><span class="n">9</span>Signatures</h2>
+    <label class="f"><span>Nom du technicien</span><input name="sigTechNom" readonly placeholder="(repris de l’étape 1)"></label>
+    <canvas class="sig" id="sigTech"></canvas>
+    <div class="sigbar"><span>Signature du technicien</span><button type="button" class="btn ghost" data-clear="sigTech">Effacer</button></div>
+    <label class="f"><span>Représentant du client (nom et fonction)</span><input name="sigClientNom"></label>
+    <canvas class="sig" id="sigClient"></canvas>
+    <div class="sigbar"><span>Signature du client</span><button type="button" class="btn ghost" data-clear="sigClient">Effacer</button></div>
+  </div>
+  <div class="card"><h2><span class="n">10</span>Envoi du rapport</h2>
+    <p class="muted" style="margin-top:0">Le rapport PDF, avec toutes les photos, est envoyé automatiquement à <b id="destMail"></b>.</p>
+    <button type="button" class="btn pri wide" id="send">Envoyer le rapport</button>
+    <button type="button" class="btn sec wide" id="share" style="margin-top:10px">Partager le PDF (WhatsApp, mail…)</button>
+    <button type="button" class="btn sec wide" id="dl" style="margin-top:10px">Télécharger le PDF</button>
+    <button type="button" class="btn ghost wide" id="reset" style="margin-top:14px">Nouvelle visite (effacer le formulaire)</button>
+  </div>
+</section>
+</main>
+<div class="foot"><div class="in"><button type="button" class="btn sec" id="prev">Précédent</button><button type="button" class="btn pri" id="next">Suivant</button></div></div>
+<div class="busy" id="busy">Création du rapport…</div>
+<div class="sent hide" id="sent"><div class="box"><h2>Rapport envoyé</h2><p>Le rapport de visite a bien été transmis à Inertium.</p><button type="button" class="btn pri wide" id="newVisit">Nouvelle visite</button></div></div>
+
+<script>
+// ====== À PERSONNALISER ======
+const DEST_EMAIL = "m.smadja@inertium-groupe.com";
+// =============================
+let LOGO = ""; fetch("/logo.png").then(r=>r.blob()).then(b=>{const fr=new FileReader();fr.onload=()=>{LOGO=fr.result};fr.readAsDataURL(b)}).catch(()=>{});
+const MODES = ["Aérothermes sur chaudière (eau chaude)","Aérothermes gaz","Chaudière d’atelier à air pulsé","Rooftop","Tubes / panneaux radiants","Radiateurs","Radiants de zone ou de poste"];
+const MODE_FOR = {"Radiateurs":"TER","Radiants de zone ou de poste":"IND"};
+
+const CELL_PHOTOS = [["entree","Entrée de la cellule"],["vue","Vue intérieure et hauteur"],["plan","Plan de la cellule"],["chauffage","Appareils de chauffage"],["plaques","Plaques signalétiques des appareils"],["chaufferie","Chaufferie"],["plaqueChaudiere","Plaque signalétique chaudière"],["bruleur","Brûleur"],["plaqueBruleur","Plaque signalétique brûleur"],["regulation","Régulation / thermostat"]];
+const photos = {}; // key -> [{data,w,h}]
+let cellSeq = 0;
+const $ = (s, r=document) => r.querySelector(s), $$ = (s, r=document) => [...r.querySelectorAll(s)];
+document.getElementById('destMail').textContent = DEST_EMAIL;
+
+// ---------- navigation ----------
+let step = 0;
+function show(i){ step=i; $$('section[data-step]').forEach(s=>s.classList.toggle('hide', +s.dataset.step!==i)); $$('#tabs button').forEach(b=>b.classList.toggle('on', +b.dataset.t===i));
+  $('#prev').style.visibility = i===0?'hidden':'visible'; $('#next').classList.toggle('hide', i===3 && !PREP); window.scrollTo(0,0);
+  if(i===3){ $('[name=sigTechNom]').value = $('[name=technicien]').value; setTimeout(()=>{initSig('sigTech');initSig('sigClient');},50); } }
+$$('#tabs button').forEach(b=>b.onclick=()=>show(+b.dataset.t));
+$('#prev').onclick=()=>show(Math.max(0,step-1)); $('#next').onclick=()=>show(Math.min(3,step+1));
+
+// ---------- photos ----------
+function compress(file){ return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>{ const im=new Image(); im.onload=()=>{ const max=1280; let w=im.width,h=im.height; const k=Math.min(1,max/Math.max(w,h)); w=Math.round(w*k); h=Math.round(h*k); const c=document.createElement('canvas'); c.width=w; c.height=h; c.getContext('2d').drawImage(im,0,0,w,h); res({data:c.toDataURL('image/jpeg',0.66),w,h}); }; im.onerror=rej; im.src=fr.result; }; fr.onerror=rej; fr.readAsDataURL(file); }); }
+const CAM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+const GAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>';
+function mountPhotos(el){ const key=el.dataset.photos; photos[key]=photos[key]||[]; const lbl=el.dataset.label;
+  el.className='ph'; el.innerHTML=`<div class="lab"><span>${lbl}${el.dataset.help?`<small>${el.dataset.help}</small>`:''}</span><span class="btns"><label class="add cam">${CAM}Photo<input type="file" accept="image/*" capture="environment"></label><label class="add">${GAL}Galerie<input type="file" accept="image/*" multiple></label></span></div><div class="thumbs"></div>`;
+  const th=$('.thumbs',el);
+  const render=()=>{ th.innerHTML=''; photos[key].forEach((p,i)=>{ const d=document.createElement('div'); d.className='tw'; d.innerHTML=`<div class="im"><img alt=""></div><input aria-label="Nom de la photo"><button type="button" class="x" aria-label="Supprimer la photo">×</button>`;
+      d.querySelector('img').src=p.data; const inp=d.querySelector('input'); inp.value=p.cap; inp.oninput=()=>{p.cap=inp.value;}; d.querySelector('.x').onclick=()=>{photos[key].splice(i,1);render();}; th.appendChild(d); }); };
+  $$('input[type=file]',el).forEach(fi=>fi.onchange=async e=>{ for(const f of e.target.files){ try{ const p=await compress(f); p.cap=`${lbl} ${photos[key].length+1}`; photos[key].push(p); }catch(_){} } e.target.value=''; render(); });
+  render(); }
+
+// ---------- cells ----------
+function chipsHTML(name, list){ return `<div class="chips" data-multi="${name}">`+list.map(v=>`<label${MODE_FOR[v]&&name==='modes'?` data-only="${MODE_FOR[v]}"`:''}><input type="checkbox" value="${v}"><span>${v}</span></label>`).join('')+`</div>`; }
+function seg(name){ return `<div class="seg"><label><input type="radio" name="${name}" value="Oui"><span>Oui</span></label><label><input type="radio" name="${name}" value="Non"><span>Non</span></label></div>`; }
+function addCell(){ const id=++cellSeq; const c=document.createElement('div'); c.className='card cell'; c.dataset.id=id;
+  c.innerHTML=`<div class="cellhead"><h2><span class="n">C</span>Cellule <span class="cn"></span></h2><button type="button" class="btn ghost rm">Supprimer</button></div>
+  <label class="f" style="margin-top:12px"><span>Nom de la cellule <b>*</b></span><input data-k="nom" placeholder="ex. : Bâtiment A"></label>
+
+  <div data-photos="c${id}.entree" data-label="Entrée de la cellule"></div>
+  <h3>Dimensions</h3>
+  <div class="row3"><label class="f"><span>Longueur</span><div class="unit"><input data-k="longueur" inputmode="decimal"><i>m</i></div></label>
+  <label class="f"><span>Largeur</span><div class="unit"><input data-k="largeur" inputmode="decimal"><i>m</i></div></label>
+  <label class="f"><span>Surface au sol</span><div class="unit"><input data-k="surface" inputmode="decimal"><i>m²</i></div></label></div>
+  <div class="row"><label class="f"><span>Hauteur sous plafond / faîtage <b>*</b></span><div class="unit"><input data-k="hauteur" inputmode="decimal"><i>m</i></div></label>
+  <label class="f"><span>Hauteur au point bas</span><div class="unit"><input data-k="hauteurBas" inputmode="decimal"><i>m</i></div></label></div>
+  <div class="hint hide" data-hint="h"></div>
+  <div data-photos="c${id}.vue" data-label="Vue intérieure et hauteur" data-help="Montrer la hauteur sous plafond / faîtage"></div>
+  <div data-photos="c${id}.plan" data-label="Plan de la cellule" data-help="Polycam ou plan papier"></div>
+  <label class="f"><span>Niveaux</span><select data-k="niveaux"><option value="">Choisir…</option><option>RDC seul</option><option>RDC + R+1</option><option>Autre</option></select></label>
+  <h3>Mode de chauffage</h3>
+  ${chipsHTML('modes',MODES)}
+  <div class="hint hide" data-hint="m"></div>
+  <div class="apps"></div>
+  <button type="button" class="btn sec wide addApp" style="margin-bottom:12px">+ Ajouter un type d’appareil</button>
+  <div class="total"><span>Puissance de chauffage totale</span><span class="tot">0 kW</span></div>
+  <div data-photos="c${id}.chauffage" data-label="Appareils de chauffage"></div>
+  <div data-photos="c${id}.plaques" data-label="Plaques signalétiques des appareils"></div>
+  <div class="yn"><span>Chaudière centrale ?</span>${seg('chaud'+id)}</div>
+  <div class="chaudBox hide"><div class="row"><label class="f"><span>Nombre de chaudières</span><input data-k="nbChaud" inputmode="numeric"></label><label class="f"><span>Puissance unitaire</span><div class="unit"><input data-k="puissChaud" inputmode="decimal"><i>kW</i></div></label></div>
+  <label class="f"><span>Elle alimente</span></label>${chipsHTML('alimente',['Aérothermes','Radiateurs','Bureaux seuls'])}
+  <div data-photos="c${id}.chaufferie" data-label="Chaufferie"></div><div data-photos="c${id}.plaqueChaudiere" data-label="Plaque signalétique chaudière"></div><div data-photos="c${id}.bruleur" data-label="Brûleur"></div><div data-photos="c${id}.plaqueBruleur" data-label="Plaque signalétique brûleur"></div></div>
+  <div class="yn"><span>Thermostat / régulation ?</span>${seg('regul'+id)}</div>
+  <div data-photos="c${id}.regulation" data-label="Régulation / thermostat"></div>
+  <div class="yn"><span>Déstratificateurs déjà en place ?</span>${seg('destrat'+id)}</div>
+  <label class="f"><span>Précisions</span><textarea data-k="precisions" placeholder="ex. : la chaudière n’alimente que les radiateurs des bureaux"></textarea></label>
+`;
+  $('#cells').appendChild(c);
+  $$('[data-photos]',c).forEach(mountPhotos);
+  const L=$('[data-k=longueur]',c), W=$('[data-k=largeur]',c), S=$('[data-k=surface]',c);
+  const autoS=()=>{ const l=num(L.value), w=num(W.value); if(l&&w&&!S.dataset.manual) S.value=(Math.round(l*w*100)/100).toString().replace('.',','); };
+  L.oninput=autoS; W.oninput=autoS; S.oninput=()=>{S.dataset.manual=S.value?'1':'';};
+  const H=$('[data-k=hauteur]',c), hh=$('[data-hint=h]',c);
+  H.oninput=()=>{ const v=num(H.value); if(!v){hh.classList.add('hide');return;} hh.classList.remove('hide'); hh.className='hint '+(v>=5?'ok':'bad'); hh.textContent = v>=5?'Hauteur suffisante (5 m minimum).':'Moins de 5 m : cellule non éligible à la déstratification.'; };
+  const mh=$('[data-hint=m]',c);
+  $$('[data-multi=modes] input',c).forEach(i=>i.onchange=()=>{ const sel=$$('[data-multi=modes] input:checked',c).map(x=>x.value); const only=sel.length&&sel.every(v=>v==='Radiants de zone ou de poste'); mh.className='hint '+(only?'bad':'warn'); mh.classList.toggle('hide', !sel.includes('Radiants de zone ou de poste')); mh.textContent= only?'Chauffage uniquement par radiants de zone ou de poste : non éligible.':'Les radiants de zone ou de poste ne sont pas pris en compte.'; });
+  $('.addApp',c).onclick=()=>addApp(c); addApp(c);
+  $$(`[name=chaud${id}]`,c).forEach(r=>r.onchange=()=>$('.chaudBox',c).classList.toggle('hide', r.value!=='Oui'||!r.checked));
+  $('.rm',c).onclick=()=>{ if($$('.cell').length>1 && confirmRm()){ c.remove(); renum(); } };
+  renum(); }
+function confirmRm(){ return true; }
+function addApp(c){ const a=document.createElement('div'); a.className='app';
+  a.innerHTML=`<div class="top"><span>Appareil</span><button type="button" class="btn ghost">Retirer</button></div>
+  <label class="f"><span>Type</span><select data-a="type"><option value="">Choisir…</option>${MODES.map(m=>`<option${MODE_FOR[m]?` data-only="${MODE_FOR[m]}"`:''}>${m}</option>`).join('')}</select></label>
+  <label class="f"><span>Marque / modèle</span><input data-a="marque"></label>
+  <div class="row"><label class="f"><span>Nombre</span><input data-a="nb" inputmode="numeric"></label><label class="f"><span>Puissance unitaire</span><div class="unit"><input data-a="p" inputmode="decimal"><i>kW</i></div></label></div>`;
+  $('.apps',c).appendChild(a); $('button',a).onclick=()=>{a.remove();total(c);}; $$('input',a).forEach(i=>i.oninput=()=>total(c)); }
+function total(c){ let t=0; $$('.app',c).forEach(a=>{ t+= (num($('[data-a=nb]',a).value)||0)*(num($('[data-a=p]',a).value)||0); }); $('.tot',c).textContent=fmt(t)+' kW'; return t; }
+function renum(){ $$('.cell').forEach((c,i)=>{ $('.cn',c).textContent=i+1; $('.rm',c).classList.toggle('hide', $$('.cell').length===1); }); }
+$('#addCell').onclick=addCell;
+const num=v=>{ const n=parseFloat(String(v||'').replace(',','.').replace(/\s/g,'')); return isNaN(n)?0:n; };
+const fmt=n=>(Math.round(n*100)/100).toLocaleString('fr-FR');
+$$('[data-photos]').forEach(mountPhotos);
+addCell();
+
+// ---------- signatures ----------
+const sigs={};
+function initSig(id){ const cv=document.getElementById(id); const r=cv.getBoundingClientRect(); if(!r.width) return; const dpr=window.devicePixelRatio||1;
+  const prev=sigs[id]&&sigs[id].has ? cv.toDataURL() : null;
+  cv.width=r.width*dpr; cv.height=r.height*dpr; const ctx=cv.getContext('2d'); ctx.scale(dpr,dpr); ctx.lineWidth=2.4; ctx.lineCap='round'; ctx.strokeStyle='#0f2a43';
+  if(prev){ const im=new Image(); im.onload=()=>ctx.drawImage(im,0,0,r.width,r.height); im.src=prev; }
+  if(sigs[id]&&sigs[id].bound){ sigs[id].ctx=ctx; return; }
+  sigs[id]={ctx,has:!!prev,bound:true}; let down=false;
+  const pt=e=>{ const b=cv.getBoundingClientRect(); return [e.clientX-b.left,e.clientY-b.top]; };
+  cv.addEventListener('pointerdown',e=>{down=true;cv.setPointerCapture(e.pointerId);const [x,y]=pt(e);sigs[id].ctx.beginPath();sigs[id].ctx.moveTo(x,y);});
+  cv.addEventListener('pointermove',e=>{if(!down)return;const [x,y]=pt(e);sigs[id].ctx.lineTo(x,y);sigs[id].ctx.stroke();sigs[id].has=true;});
+  ['pointerup','pointercancel'].forEach(t=>cv.addEventListener(t,()=>down=false)); }
+$$('[data-clear]').forEach(b=>b.onclick=()=>{ const cv=document.getElementById(b.dataset.clear); cv.getContext('2d').clearRect(0,0,cv.width,cv.height); if(sigs[b.dataset.clear]) sigs[b.dataset.clear].has=false; });
+
+
+// ---------- entreprise (API publique recherche-entreprises.api.gouv.fr) ----------
+const NJ={'1000':'Entrepreneur individuel','5499':'SARL','5498':'EURL','5710':'SAS','5720':'SASU','5599':'SA à conseil d’administration','5699':'SA à directoire','6540':'SCI','6541':'SCI de construction-vente','5202':'SNC','5306':'SCS','7112':'Autorité administrative','7210':'Commune','7220':'Département','7230':'Région','7344':'Établissement public local','9220':'Association déclarée','9210':'Association non déclarée','6220':'GIE','5800':'Société européenne','5385':'SCA','5785':'SELAS','5485':'SELARL','6599':'Société civile','9110':'Syndicat de propriétaires','7389':'Établissement public national'};
+const EFF={'00':'0 salarié','01':'1 à 2','02':'3 à 5','03':'6 à 9','11':'10 à 19','12':'20 à 49','21':'50 à 99','22':'100 à 199','31':'200 à 249','32':'250 à 499','41':'500 à 999','42':'1 000 à 1 999','51':'2 000 à 4 999','52':'5 000 à 9 999','53':'10 000 et plus','NN':'Non employeur'};
+const stripCity=(a,cp,v)=>{ a=String(a||''); const t=[cp,v].filter(Boolean).join(' '); return t&&a.toUpperCase().endsWith(t.toUpperCase())? a.slice(0,a.length-t.length).trim().replace(/,$/,'') : a; };
+const setv=(n,v)=>{ const e=$(`[name=${n}]`); if(e&&v!=null&&v!=='') e.value=v; };
+const tvaFR=siren=>{ const n=parseInt(siren,10); if(!n||String(siren).length!==9) return ''; const k=(12+3*(n%97))%97; return 'FR'+String(k).padStart(2,'0')+siren; };
+function luhn(x){ let s=0; for(let i=0;i<x.length;i++){ let d=+x[x.length-1-i]; if(i%2){ d*=2; if(d>9)d-=9; } s+=d; } return s%10===0; }
+$('#sirLook').onclick=async()=>{ const raw=val('siret').replace(/\D/g,''); const m=$('#sirMsg'); const msg=(t,c)=>{ m.textContent=t; m.className='hint '+c; };
+  if(raw.length!==14 && raw.length!==9){ msg('Saisissez un SIRET (14 chiffres) ou un SIREN (9 chiffres).','bad'); return; }
+  if(raw.length===14 && !luhn(raw) && !raw.startsWith('356000000')) msg('Attention : ce SIRET semble invalide, la recherche est lancée quand même.','warn'); else msg('Recherche en cours…','ok');
+  try{ const res=await fetch(`https://recherche-entreprises.api.gouv.fr/search?q=${raw}&page=1&per_page=1`); if(!res.ok) throw new Error(res.status);
+    const js=await res.json(); const e=js.results&&js.results[0]; if(!e){ msg('Aucune entreprise trouvée pour ce numéro.','bad'); return; }
+    const sg=e.siege||{}; const et=(e.matching_etablissements||[]).find(x=>x.siret===raw);
+    setv('raisonSociale',e.nom_raison_sociale||e.nom_complet); setv('siren',e.siren); setv('formeJuridique',NJ[e.nature_juridique]||(e.nature_juridique?'Code '+e.nature_juridique:''));
+    setv('naf',e.activite_principale||sg.activite_principale); setv('dateCreation',e.date_creation?e.date_creation.split('-').reverse().join('/'):''); setv('tva',tvaFR(e.siren));
+    setv('effectif',EFF[e.tranche_effectif_salarie]||''); setv('dirigeants',(e.dirigeants||[]).slice(0,3).map(d=>d.denomination||[d.prenoms,d.nom].filter(Boolean).join(' ')+(d.qualite?' ('+d.qualite+')':'')).join(', '));
+    setv('siegeAdresse',stripCity(sg.adresse||sg.geo_adresse||'',sg.code_postal,sg.libelle_commune)); setv('siegeCp',sg.code_postal); setv('siegeVille',sg.libelle_commune);
+    if(!val('client') && !$('[name=client]').readOnly) setv('client',e.nom_raison_sociale||e.nom_complet);
+    if(et && et.siret!==sg.siret){ setv('siretTravaux',et.siret); if(!val('adresse')){ setv('adresse',stripCity(et.adresse,et.code_postal,et.libelle_commune)); setv('cp',et.code_postal); setv('ville',et.libelle_commune); } msg('Entreprise trouvée. Ce SIRET est un établissement secondaire : son adresse a été reprise comme adresse des travaux.','ok'); }
+    else msg('Entreprise trouvée : vérifiez les informations ci-dessous.','ok');
+    if(e.etat_administratif==='F') msg('Attention : cette entreprise est indiquée comme fermée.','bad');
+  }catch(err){ msg('Recherche impossible (pas de réseau ?). Vous pouvez saisir les informations à la main.','bad'); } };
+$('#sameAddr').onchange=e=>{ if(e.target.checked){ setv('adresse',val('siegeAdresse')); setv('cp',val('siegeCp')); setv('ville',val('siegeVille')); } };
+
+// ---------- lien pré-rempli & mode préparation ----------
+const PREFILL_RADIO=['typeSite'];
+const PREFILL=['date','heure','technicien','client','dossier','siret','raisonSociale','siren','formeJuridique','naf','dateCreation','tva','effectif','dirigeants','siegeAdresse','siegeCp','siegeVille','adresse','cp','ville','siretTravaux','contactNom','contactFonction','contactTel','contactMail','consignes'];
+const b64e=str=>btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const b64d=str=>decodeURIComponent(escape(atob(str.replace(/-/g,'+').replace(/_/g,'/'))));
+const PREP = !!window.FORCE_PREP || new URLSearchParams(location.search).has('bureau');
+function techURL(){ const u=location.href.split('#')[0].split('?')[0]; return window.FORCE_PREP ? u.replace(/[^/]*$/,'') : u; }
+let PRE=null; try{ const m=location.hash.match(/v=([\w-]+)/); if(m) PRE=JSON.parse(b64d(m[1])); }catch(_){ PRE=null; }
+function baseURL(){ return location.href.split('#')[0].split('?')[0]; }
+$('#mkLink').onclick=()=>{ if(location.protocol==='file:'){ alert('Le formulaire est ouvert depuis un fichier sur cet appareil : le lien créé ne fonctionnera pas pour le technicien. Mettez d’abord le formulaire en ligne (Netlify).'); } if(!val('client')){ alert('Renseignez le nom du client (identique au CRM).'); $('[name=client]').focus(); return; } if(!radio('typeSite')){ alert('Choisissez d’abord le type de visite (usine ou tertiaire).'); window.scrollTo(0,0); return; } const o={}; PREFILL.forEach(k=>{ const v=val(k); if(v) o[k]=v; }); o.typeSite=radio('typeSite'); o.id=Date.now().toString(36);
+  const link=techURL()+'#v='+b64e(JSON.stringify(o)); $('#linkTxt').textContent=link; $('#linkOut').classList.remove('hide'); $('#linkOut').scrollIntoView({behavior:'smooth',block:'center'});
+  const txt=`Visite technique ${o.client||''}${o.date?' le '+fmtDate(o.date):''} : ${link}`;
+  $('#waLink').href='https://wa.me/?text='+encodeURIComponent(txt); $('#smsLink').href='sms:?&body='+encodeURIComponent(txt); $('#mailLink').href='mailto:?subject='+encodeURIComponent('Visite technique '+(o.client||''))+'&body='+encodeURIComponent(txt);
+  $('#cpLink').onclick=async()=>{ try{ await navigator.clipboard.writeText(link); $('#cpLink').textContent='Lien copié'; }catch(_){ $('#cpLink').textContent='Sélectionnez le lien ci-dessus'; } }; };
+function applyPrefill(o){ PREFILL.forEach(k=>{ if(o[k]!=null) setv(k,o[k]); }); if(o.client){ const c=$('[name=client]'); c.readOnly=true; c.style.background='#eef4f9'; c.closest('label').querySelector('span').innerHTML='Nom du client (renseigné par le bureau)'; } if(o.typeSite){ setType(o.typeSite); $$('[name=typeSite]').forEach(r=>{ r.disabled=true; }); } if(o.consignes){ $('#briefText').textContent=o.consignes; $('#brief').classList.remove('hide'); } }
+
+// ---------- type de visite ----------
+const TYPES={'IND-BA-110':'Usine · fiche IND-BA-110','BAT-TH-142':'Bâtiment tertiaire · fiche BAT-TH-142'};
+function setType(t){ if(!TYPES[t]) return; const r=$(`[name=typeSite][value="${t}"]`); if(r) r.checked=true; document.body.dataset.type=t; $('#hsub').textContent='Déstratification d’air · '+TYPES[t];
+  $$(`[data-only] input:checked`).forEach(i=>{ if(i.closest('[data-only]').offsetParent===null){ i.checked=false; i.onchange&&i.onchange(); } });
+  $$('select[data-a=type]').forEach(sel=>{ const o=sel.selectedOptions[0]; if(o&&o.dataset.only&&!t.startsWith(o.dataset.only==='IND'?'IND':'BAT')) sel.value=''; }); }
+$$('[name=typeSite]').forEach(r=>r.onchange=()=>setType(r.value));
+// ---------- collecte ----------
+const val=n=>{ const e=$(`[name=${n}]`); return e?e.value.trim():''; };
+const radio=n=>{ const e=$(`[name=${n}]:checked`); return e?e.value:''; };
+const multi=(n,r=document)=>$$(`[data-multi=${n}] input:checked`,r).map(i=>i.value);
+function collect(){ const d={ typeSite:radio('typeSite'), date:val('date'),heure:val('heure'),technicien:val('technicien'),client:val('client'),dossier:val('dossier'),adresse:val('adresse'),cp:val('cp'),ville:val('ville'),
+  contactNom:val('contactNom'),siret:val('siret'),raisonSociale:val('raisonSociale'),siren:val('siren'),formeJuridique:val('formeJuridique'),naf:val('naf'),dateCreation:val('dateCreation'),tva:val('tva'),effectif:val('effectif'),dirigeants:val('dirigeants'),siegeAdresse:val('siegeAdresse'),siegeCp:val('siegeCp'),siegeVille:val('siegeVille'),siretTravaux:val('siretTravaux'),consignes:(PRE&&PRE.consignes)||val('consignes'),prefillId:(PRE&&PRE.id)||'',contactFonction:val('contactFonction'),contactTel:val('contactTel'),contactMail:val('contactMail'),plans:radio('plans'),
+  nbCompteurs:val('nbCompteurs'),puissSouscrite:val('puissSouscrite'),pdl:val('pdl'),tableaux:val('tableaux'),acces:multi('acces'),sol:multi('sol'),horaires:val('horaires'),creneaux:val('creneaux'),contraintes:val('contraintes'),observations:val('observations'),sigClientNom:val('sigClientNom'),cells:[] };
+  $$('.cell').forEach(c=>{ const id=c.dataset.id, g=k=>{const e=$(`[data-k=${k}]`,c);return e?e.value.trim():'';};
+    d.cells.push({ id, nom:g('nom'),longueur:g('longueur'),largeur:g('largeur'),surface:g('surface'),hauteur:g('hauteur'),hauteurBas:g('hauteurBas'),niveaux:g('niveaux'),
+      modes:multi('modes',c),apps:$$('.app',c).map(a=>({type:$('[data-a=type]',a).value,marque:$('[data-a=marque]',a).value.trim(),nb:$('[data-a=nb]',a).value.trim(),p:$('[data-a=p]',a).value.trim()})).filter(a=>a.type||a.marque||a.nb||a.p),
+      total:total(c),chaud:radio('chaud'+id),nbChaud:g('nbChaud'),puissChaud:g('puissChaud'),alimente:multi('alimente',c),regul:radio('regul'+id),destrat:radio('destrat'+id),precisions:g('precisions') }); });
+  return d; }
+function validate(d){ const m=[]; if(!d.typeSite)m.push('le type de visite (usine ou tertiaire)'); if(!d.date)m.push('la date'); if(!d.technicien)m.push('le nom du technicien'); if(!d.client)m.push('le nom du client'); if(!d.adresse)m.push('l’adresse des travaux');
+  d.cells.forEach((c,i)=>{ if(!c.nom)m.push(`le nom de la cellule ${i+1}`); if(!c.hauteur)m.push(`la hauteur de la cellule ${i+1}`); }); return m; }
+
+// ---------- brouillon (texte seulement) ----------
+const KEY='inertium-vt-brouillon-v2';
+try{ localStorage.removeItem('inertium-vt-brouillon'); }catch(_){}
+function loadDraftSafe(){}
+function saveDraft(){ if(PREP) return; try{ const d=collect(); const filled=['technicien','client','adresse','contactNom','siret','observations'].some(k=>d[k]) || d.cells.some(c=>c.nom||c.hauteur); if(filled) localStorage.setItem(KEY, JSON.stringify(d)); }catch(_){} }
+setInterval(saveDraft, 15000); document.addEventListener('visibilitychange',()=>{ if(document.hidden) saveDraft(); });
+function loadDraft(){ let d; try{ d=JSON.parse(localStorage.getItem(KEY)||'null'); }catch(_){ d=null; } if(!d) return;
+  Object.entries(d).forEach(([k,v])=>{ if(typeof v==='string'){ const e=$(`[name=${k}]`); if(e && e.type!=='radio') e.value=v; } });
+  if(d.plans){ const r=$(`[name=plans][value="${d.plans}"]`); if(r) r.checked=true; }
+  if(d.typeSite) setType(d.typeSite);
+  ['acces','sol'].forEach(n=>(d[n]||[]).forEach(v=>{ const i=$(`[data-multi=${n}] input[value="${v}"]`); if(i) i.checked=true; }));
+  $('#cells').innerHTML=''; cellSeq=0; (d.cells&&d.cells.length?d.cells:[{}]).forEach(cd=>{ addCell(); const c=$$('.cell').pop(), id=c.dataset.id;
+    ['nom','longueur','largeur','surface','hauteur','hauteurBas','niveaux','nbChaud','puissChaud','precisions'].forEach(k=>{ const e=$(`[data-k=${k}]`,c); if(e&&cd[k]) e.value=cd[k]; });
+    if(cd.surface) $('[data-k=surface]',c).dataset.manual='1';
+    (cd.modes||[]).forEach(v=>{ const i=$(`[data-multi=modes] input[value="${v}"]`,c); if(i){i.checked=true;i.onchange();} });
+    (cd.alimente||[]).forEach(v=>{ const i=$(`[data-multi=alimente] input[value="${v}"]`,c); if(i) i.checked=true; });
+    [['chaud',cd.chaud],['regul',cd.regul],['destrat',cd.destrat]].forEach(([n,v])=>{ if(v){ const r=$(`[name=${n}${id}][value="${v}"]`,c); if(r){ r.checked=true; r.onchange&&r.onchange(); } } });
+    if(cd.apps&&cd.apps.length){ $('.apps',c).innerHTML=''; cd.apps.forEach(a=>{ addApp(c); const el=$$('.app',c).pop(); $('[data-a=type]',el).value=a.type; $('[data-a=marque]',el).value=a.marque; $('[data-a=nb]',el).value=a.nb; $('[data-a=p]',el).value=a.p; }); total(c); }
+    $('[data-k=hauteur]',c).oninput(); }); }
+(function(){ let draftId=''; try{ draftId=(JSON.parse(localStorage.getItem(KEY)||'{}')||{}).prefillId||''; }catch(_){}
+  if(PREP){ if(location.protocol==='file:') $('#fileWarn').textContent='Attention : formulaire ouvert depuis un fichier. Mettez-le en ligne pour que le lien fonctionne chez le technicien.'; $('#prepBanner').classList.remove('hide'); $$('.prepOnly').forEach(e=>e.classList.remove('hide')); $$('.techOnly').forEach(e=>e.classList.add('hide')); $('#tabs').classList.add('hide'); $('#prev').classList.add('hide'); $('#next').textContent='Créer le lien pour le technicien'; $('#next').onclick=()=>$('#mkLink').click(); document.title='Préparer une visite · Inertium'; }
+  else if(PRE){ if(draftId===PRE.id) loadDraft(); else { try{ localStorage.removeItem(KEY); }catch(_){} } applyPrefill(PRE); }
+  else { let has=false; try{ has=!!localStorage.getItem(KEY); }catch(_){} if(has) $('#resume').classList.remove('hide'); } })();
+
+// ---------- PDF ----------
+const A=s=>String(s==null?'':s).replace(/[’‘]/g,"'").replace(/[“”«»]/g,'"').replace(/œ/g,'oe').replace(/Œ/g,'OE').replace(/[–—]/g,'-').replace(/…/g,'...').replace(/≥/g,'>=').replace(/ | /g,' ');
+function buildPDF(d){ const { jsPDF }=window.jspdf; const doc=new jsPDF({unit:'mm',format:'a4'}); const W=210,M=14,CW=W-2*M; let y=0, page=1, photoNo=0;
+  const NAVY=[15,42,67],GREEN=[140,198,63],MUTE=[86,106,126],LINE=[211,220,229];
+  const header=()=>{ doc.setFillColor(...NAVY); doc.rect(0,0,W,20,'F'); try{ doc.setFillColor(255,255,255); doc.roundedRect(M,3,24,14,2,2,'F'); if(LOGO) doc.addImage(LOGO,'PNG',M+3.8,4,16.4,12); }catch(_){}
+    doc.setTextColor(255); doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text(A('Rapport de visite technique - Déstratification'),M+30,10); doc.setFontSize(8.5); doc.setFont('helvetica','normal'); doc.text(A(TYPES[d.typeSite]||''),W-M,10,{align:'right'}); doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.text(A(`${d.client} · ${fmtDate(d.date)}`),M+30,15);
+    doc.setTextColor(...MUTE); doc.setFontSize(7.5); doc.text(A('Inertium Groupe · Rapport généré depuis le formulaire de visite technique'),M,290); doc.text(`Page ${page}`,W-M,290,{align:'right'}); y=28; };
+  const need=h=>{ if(y+h>280){ doc.addPage(); page++; header(); } };
+  const h2=t=>{ need(14); doc.setFillColor(...GREEN); doc.rect(M,y,2,6,'F'); doc.setTextColor(...NAVY); doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text(A(t),M+5,y+5); y+=10; };
+  const kv=(rows)=>{ doc.setFontSize(9.5); rows.filter(r=>r[1]!==undefined).forEach(([k,v])=>{ const vv=A(Array.isArray(v)?v.join(', '):v)||'-'; const lines=doc.splitTextToSize(vv,CW-62); need(lines.length*4.6+2.5);
+      doc.setFont('helvetica','normal'); doc.setTextColor(...MUTE); doc.text(A(k),M,y+4); doc.setTextColor(20,33,46); doc.setFont('helvetica','bold'); doc.text(lines,M+60,y+4); y+=lines.length*4.6+2; doc.setDrawColor(...LINE); doc.line(M,y,W-M,y); y+=1.2; }); y+=3; };
+  const table=(cols,rows,widths)=>{ need(8+rows.length*7); doc.setFillColor(...NAVY); doc.rect(M,y,CW,7,'F'); doc.setTextColor(255); doc.setFont('helvetica','bold'); doc.setFontSize(8.5); let x=M; cols.forEach((c,i)=>{ doc.text(A(c),x+2,y+4.8); x+=widths[i]; }); y+=7;
+      doc.setFont('helvetica','normal'); doc.setTextColor(20,33,46); rows.forEach((r,ri)=>{ need(7); if(ri%2){doc.setFillColor(243,246,249);doc.rect(M,y,CW,7,'F');} let x=M; r.forEach((c,i)=>{ const t=doc.splitTextToSize(A(c),widths[i]-3)[0]||''; doc.text(t,x+2,y+4.8); x+=widths[i]; }); y+=7; }); y+=4; };
+  const pics=(title,list)=>{ if(!list||!list.length) return; need(10); doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(...NAVY); doc.text(A(title),M,y+4); y+=6;
+      const cols=3, gap=4, cw=(CW-gap*(cols-1))/cols, ch=cw*0.75, capH=8; list.forEach((p,i)=>{ if(i%cols===0){ need(ch+capH+gap); } const x=M+(i%cols)*(cw+gap); let w=cw,h=cw*p.h/p.w; if(h>ch){h=ch;w=ch*p.w/p.h;}
+        doc.setFillColor(238,242,246); doc.rect(x,y,cw,ch,'F'); try{ doc.addImage(p.data,'JPEG',x+(cw-w)/2,y+(ch-h)/2,w,h); }catch(_){}
+        photoNo++; doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.setTextColor(...NAVY); doc.text(`Photo ${photoNo}`,x,y+ch+3.6); doc.setFont('helvetica','normal'); doc.setTextColor(...MUTE); doc.text(doc.splitTextToSize(A(p.cap||title),cw-16)[0]||'',x+15,y+ch+3.6);
+        if(i%cols===cols-1||i===list.length-1) y+=ch+capH+gap; }); y+=2; };
+  header();
+  h2('Informations générales'); kv([['Type de visite',TYPES[d.typeSite]],['Date / heure',`${fmtDate(d.date)}${d.heure?' à '+d.heure:''}`],['Technicien Inertium',d.technicien],['Client (CRM)',d.client],['N° de dossier',d.dossier],['Plans préparés',d.plans]]);
+  if(d.consignes){ h2('Consignes du bureau'); kv([['Message',d.consignes]]); }
+  h2('Entreprise'); kv([['Raison sociale',d.raisonSociale],['SIRET',d.siret],['SIREN',d.siren],['Forme juridique',d.formeJuridique],['Code NAF / APE',d.naf],['Date de création',d.dateCreation],['N° TVA intracommunautaire',d.tva],['Effectif',d.effectif],['Dirigeant(s)',d.dirigeants],['Siège social',[d.siegeAdresse,[d.siegeCp,d.siegeVille].filter(Boolean).join(' ')].filter(Boolean).join(', ')]]);
+  h2('Adresse des travaux'); kv([['Adresse',`${d.adresse}${d.cp||d.ville?', '+d.cp+' '+d.ville:''}`],['SIRET de l\'établissement',d.siretTravaux]]);
+  pics('Façade du bâtiment',photos['site.facade']);
+  h2('Contact sur site'); kv([['Nom',d.contactNom],['Fonction',d.contactFonction],['Téléphone',d.contactTel],['E-mail',d.contactMail]]);
+  h2('Synthèse des cellules');
+  table(['Cellule','Hauteur','Point bas','Surface','Chauffage','Puissance'], d.cells.map(c=>[c.nom,c.hauteur?c.hauteur+' m':'-',c.hauteurBas?c.hauteurBas+' m':'-',c.surface?c.surface+' m²':'-',(c.modes||[]).join(', ')||'-',fmt(c.total)+' kW']),[34,24,18,24,54,28]);
+  d.cells.forEach((c,i)=>{ doc.addPage(); page++; header(); h2(`Cellule ${i+1} - ${c.nom||''}`);
+    const hv=num(c.hauteur);
+    kv([['Dimensions (L x l)',`${c.longueur||'-'} m x ${c.largeur||'-'} m`],['Surface au sol',c.surface?c.surface+' m²':'-'],['Hauteur sous plafond / faîtage',c.hauteur?c.hauteur+' m'+(hv?(hv>=5?' (>= 5 m, éligible)':' (< 5 m, non éligible)'):''):'-'],['Hauteur au point bas',c.hauteurBas?c.hauteurBas+' m':'-'],['Niveaux',c.niveaux],['Mode(s) de chauffage',c.modes]]);
+    if(c.apps.length){ table(['Type d\'appareil','Marque / modèle','Nombre','P. unit.','P. totale'], c.apps.map(a=>[a.type,a.marque,a.nb,a.p?a.p+' kW':'',fmt(num(a.nb)*num(a.p))+' kW']),[62,50,20,25,25]); }
+    kv([['Puissance de chauffage totale',fmt(c.total)+' kW'],['Chaudière centrale',c.chaud],...(c.chaud==='Oui'?[['Chaudières',`${c.nbChaud||'-'} x ${c.puissChaud||'-'} kW`],['Elle alimente',c.alimente]]:[]),['Thermostat / régulation',c.regul],['Déstratificateurs existants',c.destrat],['Précisions',c.precisions]]);
+    CELL_PHOTOS.forEach(([k,l])=>pics(l,photos[`c${c.id}.${k}`])); });
+  doc.addPage(); page++; header();
+  h2('Installation électrique'); kv([['Nombre de compteurs',d.nbCompteurs],['Puissance souscrite',d.puissSouscrite?d.puissSouscrite+' kVA':''],['PDL / PRM',d.pdl],['Tableaux / disjoncteurs',d.tableaux]]);
+  pics('Compteur(s)',photos['site.compteurs']); pics('Disjoncteur(s) / tableaux',photos['site.disjoncteurs']);
+  h2('Conditions d’intervention'); kv([['Accès en hauteur',d.acces],['Sol / circulation',d.sol],['Horaires d\'activité',d.horaires],['Créneaux travaux',d.creneaux],['Contraintes',d.contraintes]]);
+  h2('Observations du technicien'); kv([['Observations',d.observations]]);
+  h2('Signatures'); need(45); const sw=(CW-8)/2;
+  [['sigTech',`Technicien : ${d.technicien}`],['sigClient',`Client : ${d.sigClientNom||'-'}`]].forEach(([id,lab],i)=>{ const x=M+i*(sw+8); doc.setDrawColor(...LINE); doc.rect(x,y,sw,38); doc.setFontSize(8.5); doc.setTextColor(...MUTE); doc.setFont('helvetica','normal'); doc.text(A(lab),x+2,y+4.5);
+    const cv=document.getElementById(id); if(sigs[id]&&sigs[id].has){ try{ const r=cv.width/cv.height; let h=30,w=h*r; if(w>sw-4){w=sw-4;h=w/r;} doc.addImage(cv.toDataURL('image/png'),'PNG',x+2,y+6,w,h); }catch(_){} } });
+  y+=44;
+  return doc; }
+function fmtDate(s){ if(!s) return ''; const [a,m,j]=s.split('-'); return `${j}/${m}/${a}`; }
+function fname(d){ return `VT_destrat_${(d.client||'client').replace(/[^\w-]+/g,'_')}_${d.date||''}.pdf`; }
+
+async function make(){ if(!window.jspdf){ const eb=$('#errBox'); eb.textContent='Impossible de créer le PDF : le téléphone doit être connecté à internet au moment de l’envoi. Vos réponses sont conservées, réessayez quand le réseau revient.'; eb.classList.remove('hide'); window.scrollTo(0,0); return null; } const d=collect(); const miss=validate(d); const eb=$('#errBox'); if(miss.length){ eb.innerHTML='Il manque : '+miss.join(', ')+'.'; eb.classList.remove('hide'); window.scrollTo(0,0); return null; } eb.classList.add('hide');
+  $('#busy').classList.add('on'); await new Promise(r=>setTimeout(r,60)); try{ const doc=buildPDF(d); const blob=doc.output('blob'); return {d,blob,name:fname(d)}; } finally { $('#busy').classList.remove('on'); } }
+function download(blob,name){ const u=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=u; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),30000); }
+const SEND_URL = 'https://formsubmit.co/' + DEST_EMAIL;
+function subj(d){ return `Visite technique destrat - ${d.client} - ${fmtDate(d.date)}`; }
+$('#send').onclick=async()=>{ const r=await make(); if(!r) return; const eb=$('#errBox'); if(CRM_T && !(await crmSync(r))) { if(!confirm('Les réponses n\'ont pas pu être enregistrées dans le CRM (réseau ?). Envoyer quand même le rapport par e-mail ?')) return; }
+  if(r.blob.size>9.5*1024*1024){ eb.textContent='Le rapport est trop lourd pour l’envoi automatique (trop de photos). Utilisez « Partager le PDF ».'; eb.classList.remove('hide'); window.scrollTo(0,0); return; }
+  let dt; try{ dt=new DataTransfer(); dt.items.add(new File([r.blob],r.name,{type:'application/pdf'})); }catch(_){ dt=null; }
+  if(!dt){ eb.textContent='Ce téléphone ne permet pas l’envoi automatique. Utilisez « Partager le PDF ».'; eb.classList.remove('hide'); window.scrollTo(0,0); return; }
+  const f=document.createElement('form'); f.method='POST'; f.action=SEND_URL; f.enctype='multipart/form-data'; f.style.display='none';
+  const add=(n,v)=>{ const i=document.createElement('input'); i.type='hidden'; i.name=n; i.value=v||'-'; f.appendChild(i); };
+  add('_subject',subj(r.d)); add('_captcha','false'); add('_template','table'); add('_next',baseURL()+'#envoye');
+  add('Type de visite',TYPES[r.d.typeSite]); add('Client',r.d.client); add('Date',fmtDate(r.d.date)); add('Technicien',r.d.technicien); add('Adresse des travaux',`${r.d.adresse}, ${r.d.cp} ${r.d.ville}`); add('Nombre de cellules',String(r.d.cells.length));
+  const fi=document.createElement('input'); fi.type='file'; fi.name='attachment'; fi.files=dt.files; f.appendChild(fi);
+  document.body.appendChild(f); try{ localStorage.removeItem(KEY); }catch(_){} $('#busy').textContent='Envoi du rapport…'; $('#busy').classList.add('on'); f.submit(); };
+$('#share').onclick=async()=>{ const r=await make(); if(!r) return; if(CRM_T) await crmSync(r); const file=new File([r.blob],r.name,{type:'application/pdf'}); const subject=subj(r.d); const ok=$('#okBox');
+  if(navigator.canShare && navigator.canShare({files:[file]})){ try{ await navigator.share({files:[file],title:subject,text:`${subject}\nÀ envoyer à : ${DEST_EMAIL}`}); ok.textContent='Rapport partagé.'; ok.classList.remove('hide'); return; }catch(e){ if(e&&e.name==='AbortError') return; } }
+  download(r.blob,r.name); ok.innerHTML=`Le PDF a été téléchargé : joignez-le à un mail pour <b>${DEST_EMAIL}</b>.`; ok.classList.remove('hide'); };
+if(location.hash.indexOf('envoye')>=0){ $('#sent').classList.remove('hide'); try{ localStorage.removeItem(KEY); }catch(_){} }
+$('#resumeYes').onclick=()=>{ loadDraft(); $('#resume').classList.add('hide'); };
+$('#resumeNo').onclick=()=>{ try{ localStorage.removeItem(KEY); }catch(_){} $('#resume').classList.add('hide'); };
+$('#newVisit').onclick=()=>{ location.href=baseURL(); };
+$('#dl').onclick=async()=>{ const r=await make(); if(!r) return; if(CRM_T) await crmSync(r); download(r.blob,r.name); };
+$('#reset').onclick=()=>{ if(!window.confirm || window.confirm('Effacer tout le formulaire pour une nouvelle visite ?')){ try{ localStorage.removeItem(KEY); }catch(_){} location.reload(); } };
+show(0);
+</script>
+<script src="/visite-crm.js"></script>
+</body>
+</html>

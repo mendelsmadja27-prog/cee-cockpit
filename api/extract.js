@@ -1,0 +1,80 @@
+import { auth, send } from './_lib.js';
+
+// Lecture d'un rapport de visite technique externe (PDF, photos, Word) par l'IA via Vercel AI Gateway.
+// Le navigateur envoie le texte extrait et des images des pages ; on renvoie les données au format du CRM.
+const MODEL = process.env.VT_MODEL || 'anthropic/claude-sonnet-5.5';
+const GATEWAY = process.env.VT_GATEWAY || 'https://ai-gateway.vercel.sh/v1/chat/completions';
+
+const SCHEMA = `{
+  "fiche": "IND-BA-110 si bâtiment industriel / usine, BAT-TH-142 si tertiaire (commerce, sport, loisirs, entrepôt tertiaire), sinon vide",
+  "visite": { "date": "AAAA-MM-JJ", "technicien": "", "societe": "société qui a réalisé la visite", "contactNom": "", "contactFonction": "", "contactTel": "", "contactEmail": "" },
+  "entreprise": { "raison": "raison sociale du client", "siret": "14 chiffres sans espace", "siren": "", "naf": "", "tva": "", "dirigeant": "", "siege": "adresse complète du siège", "adresse": "rue des travaux (sans CP ni ville)", "cp": "", "ville": "", "siretEtab": "SIRET de l'établissement des travaux s'il diffère" },
+  "cells": [ {
+    "nom": "nom de la cellule / zone / bâtiment",
+    "L": "longueur en m", "l": "largeur en m", "surface": "surface au sol en m² (seulement si L et l inconnus)",
+    "hFaitage": "hauteur sous plafond ou au faîtage en m", "hBas": "hauteur au point bas en m",
+    "sStock": "surface de stockage / racks à déduire en m²", "sExclu": "autre surface exclue en m²",
+    "niveaux": "", "closChauffe": "oui|non", "consigne": "température de consigne en °C",
+    "tSol": "température mesurée au sol °C", "tPlafond": "température mesurée en plafond °C",
+    "cta": "oui|non (centrale de traitement d'air)", "pontRoulant": "oui|non", "pontH": "hauteur du pont roulant en m",
+    "thermostat": "oui|non", "destratExist": "oui|non (déstratificateurs déjà présents)",
+    "modes": ["modes de chauffage tels qu'écrits"],
+    "generateurs": [ { "type": "conv pour convectif (aérotherme, chaudière, rooftop, air pulsé, radiateur) | rad pour radiatif (tubes ou panneaux radiants)", "designation": "", "marque": "", "modele": "", "nb": "nombre", "valeur": "puissance unitaire en kW", "unite": "kW", "lisible": "oui|non (plaque signalétique lisible)", "centrale": "oui si chaudière centrale sinon non" } ],
+    "notes": "précisions utiles sur la cellule"
+  } ],
+  "site": { "compteurs": "", "puissanceSouscrite": "kVA", "pdl": "", "tableau": "", "acces": "nacelle, échafaudage…", "sol": "", "horaires": "", "creneaux": "", "contraintes": "", "observations": "" },
+  "manquants": ["informations importantes absentes du rapport pour un dossier CEE de déstratification (hauteur, puissances, plaques…)"]
+}`;
+
+const SYSTEM = `Tu lis des rapports de visite technique pour des chantiers de déstratification d'air (fiches CEE IND-BA-110 et BAT-TH-142), rédigés par des sociétés différentes avec des mises en page différentes.
+Tu en extrais les données et tu réponds UNIQUEMENT par un objet JSON valide, sans texte autour, au format suivant :
+${SCHEMA}
+Règles :
+- Ne jamais inventer : une valeur absente du rapport reste "" (ou [] pour une liste).
+- Nombres avec un point décimal, sans unité (ex. "7.5"). Convertis en kW une puissance donnée en W, kcal/h (÷ 860) ou th/h (÷ 860).
+- Une ligne de générateur par modèle d'appareil identique, avec le nombre d'appareils dans "nb".
+- Une cellule par volume chauffé distinct décrit dans le rapport ; s'il n'y en a qu'un, une seule cellule.
+- Si le rapport donne une puissance totale sans détail, une seule ligne avec nb "1" et cette puissance.`;
+
+function extractJSON(t) {
+  t = String(t || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  try { return JSON.parse(t); } catch (_) { }
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error('Réponse illisible');
+}
+
+export default async function handler(req, res) {
+  if (req.method === 'GET' && req.query && req.query.diag) {
+    // vérification de la configuration, sans donnée sensible
+    const t = process.env.AI_GATEWAY_API_KEY || req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN;
+    let gateway = 0; if (t) { try { gateway = (await fetch('https://ai-gateway.vercel.sh/v1/credits', { headers: { Authorization: 'Bearer ' + t } })).status; } catch (_) { gateway = -1; } }
+    return send(res, 200, { key: !!process.env.AI_GATEWAY_API_KEY, oidcHeader: !!req.headers['x-vercel-oidc-token'], oidcEnv: !!process.env.VERCEL_OIDC_TOKEN, gateway });
+  }
+  const me = await auth(req);
+  if (!me || !['admin', 'commercial'].includes(me.role)) return send(res, 401, { error: 'Accès refusé' });
+  const token = process.env.AI_GATEWAY_API_KEY || req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN;
+  if (!token) return send(res, 500, { error: 'Lecture automatique non configurée (clé AI Gateway absente)' });
+  if (req.method !== 'POST') return send(res, 405, { error: 'POST' });
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  const text = String(body.text || '').slice(0, 120000);
+  const images = (Array.isArray(body.images) ? body.images : []).filter(u => /^data:image\/(png|jpe?g|webp);base64,/.test(u)).slice(0, 10);
+  if (!text.trim() && !images.length) return send(res, 400, { error: 'Document vide' });
+
+  const content = [{ type: 'text', text: `Rapport de visite technique « ${String(body.name || 'document').slice(0, 120)} ».` + (text.trim() ? `\n\nTexte extrait du document :\n${text}` : '\n\nLe document n\'a pas de texte : lis les images des pages.') + (images.length ? `\n\nCi-dessous ${images.length} image(s) des pages ou photos du rapport, pour les tableaux, plaques signalétiques et valeurs manuscrites.` : '') }];
+  images.forEach(u => content.push({ type: 'image_url', image_url: { url: u } }));
+
+  try {
+    const r = await fetch(GATEWAY, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: MODEL, max_tokens: 8000, temperature: 0, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content }] })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return send(res, 502, { error: 'Lecture IA indisponible : ' + ((d.error && (d.error.message || d.error)) || r.status) });
+    const out = extractJSON(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content);
+    return send(res, 200, { ok: true, data: out, model: MODEL });
+  } catch (e) {
+    return send(res, 500, { error: String(e && e.message || e) });
+  }
+}

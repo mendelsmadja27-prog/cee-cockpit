@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Visite technique déstratification</title>
+<meta name="description" content="Formulaire de visite technique pour un chantier de déstratification CEE.">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="redesign.css">
+<style>
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: polish · mobile visit form, tokens from style.css */
+body{font-size:15px}
+.wrap{max-width:760px;padding:var(--space-3) var(--space-3) 120px}
+input,select,textarea{font-size:16px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--color-surface);border-top:1px solid var(--line);padding:var(--space-2) var(--space-3);display:flex;gap:var(--space-2);align-items:center;z-index:40}
+.bar .sp{flex:1}
+.sec h2{text-wrap:balance;display:flex;align-items:center;gap:var(--space-2)}
+.badge{width:24px;height:24px;border-radius:50%;background:var(--brand);color:var(--color-on-accent);font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+.phgrp{border-top:1px dashed var(--line);padding-top:var(--space-2);margin-top:var(--space-2)}
+.phgrp .lbl{font-size:13px;font-weight:600}
+.addph{display:inline-flex;align-items:center;justify-content:center;width:92px;height:92px;border:2px dashed var(--line);border-radius:var(--space-2);color:var(--muted);font-size:26px;cursor:pointer;position:relative;overflow:hidden}
+.addph input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.gen{border-top:1px dashed var(--line);padding:var(--space-3) 0;margin:var(--space-2) 0}
+</style>
+</head>
+<body>
+<div class="top"><div><b id="entName">Visite technique</b><div class="save" id="hdr">Déstratification</div></div><span class="sp"></span><span class="save" id="saveState"></span></div>
+<div class="wrap" id="app"><div class="card">Chargement…</div></div>
+<div class="bar hide" id="bar"><span class="small muted" id="miss"></span><span class="sp"></span><button class="btn" id="btnSave">Enregistrer</button><button class="btn p" id="btnSubmit">Envoyer la VT</button></div>
+<div class="toast" id="toast"></div>
+<script src="/calc.js"></script>
+<script>
+const T = new URLSearchParams(location.search).get('t');
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let V = null, A = null, saveTimer = null, dirty = false;
+const LS = 'vt-draft-' + T;
+
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600)}
+function getP(o,p){return p.split('.').reduce((x,k)=>x==null?x:x[k],o)}
+function setP(o,p,v){const ks=p.split('.');let x=o;ks.slice(0,-1).forEach((k,i)=>{if(x[k]==null)x[k]=/^\d+$/.test(ks[i+1])?[]:{};x=x[k]});x[ks[ks.length-1]]=v}
+
+const PH_CELL=[['entree','Entrée / façade'],['interieur','Vue intérieure (hauteur visible)'],['plan','Plan / croquis coté'],['generateurs','Appareils de chauffage'],['plaques','Plaques signalétiques (lisibles)'],['regulation','Régulation / thermostat'],['obstacles','Obstacles : ponts roulants, racks, éclairage'],['charpente','Charpente / points d\'accroche']];
+const PH_SITE=[['compteurs','Compteur(s) électrique(s)'],['tableaux','Tableau / disjoncteurs'],['acces','Accès chantier / portes']];
+const GEN_TYPES=[['conv','Générateur d\'air chaud / aérotherme (convectif)'],['conv','Chaudière + aérothermes eau chaude (convectif)'],['conv','CTA en chauffage (convectif)'],['rad','Panneaux radiants (radiatif)'],['rad','Tubes radiants (radiatif)'],['rad','Cassettes radiantes (radiatif)']];
+
+function newCell(i){return{nom:'Cellule '+(i+1),L:'',l:'',surface:'',hFaitage:'',hBas:'',sStock:'',sExclu:'',niveaux:'RDC seul',closChauffe:'oui',consigne:'',tSol:'',tPlafond:'',cta:'non',ctaDebit:'',thermostat:'oui',destratExist:'non',pontRoulant:'non',pontH:'',structure:'',communique:'',generateurs:[{type:'conv',designation:GEN_TYPES[0][1],marque:'',modele:'',nb:1,valeur:'',unite:'kW',lisible:'oui',centrale:'non'}],photos:{},notes:''}}
+
+async function load(){
+  if(!T){$('#app').innerHTML='<div class="card alert bad">Lien invalide.</div>';return}
+  try{
+    const r=await fetch('/api/vt?t='+encodeURIComponent(T));const d=await r.json();
+    if(!r.ok)throw new Error(d.error||'Erreur');
+    V=d;A=d.answers&&Object.keys(d.answers).length?d.answers:{};
+    const draft=JSON.parse(localStorage.getItem(LS)||'null');
+    if(draft&&draft._ts&&(!A._ts||draft._ts>A._ts)){A=draft;dirty=true}
+    const p=V.prefill||{};
+    A.visite=A.visite||{date:new Date().toISOString().slice(0,10),technicien:V.assignee||'',contactNom:p.contactNom||'',contactFonction:p.contactFonction||'',contactTel:p.contactTel||'',contactEmail:p.contactEmail||''};
+    if(!A.cells||!A.cells.length){A.cells=(p.cells&&p.cells.length?p.cells.map((c,i)=>Object.assign(newCell(i),c)):[newCell(0)])}
+    A.site=A.site||{};A.photosSite=A.photosSite||{};A.signatures=A.signatures||{};
+    $('#entName').textContent=(d.entreprise.nom||'Visite technique');
+    $('#hdr').textContent='Déstratification '+(p.fiche||'')+(p.ref?', dossier '+p.ref:'');
+    render();$('#bar').classList.remove('hide');
+  }catch(e){$('#app').innerHTML='<div class="card alert bad">'+esc(e.message)+'</div>'}
+}
+
+function inp(path,label,o={}){
+  const v=getP(A,path)??'';
+  if(o.opts)return `<label class="f ${o.wide?'wide':''}">${label}<select data-p="${path}">${o.opts.map(x=>{const [val,lab]=Array.isArray(x)?x:[x,x];return `<option value="${esc(val)}" ${String(v)===String(val)?'selected':''}>${esc(lab)}</option>`}).join('')}</select></label>`;
+  if(o.area)return `<label class="f wide">${label}<textarea data-p="${path}" placeholder="${esc(o.ph||'')}">${esc(v)}</textarea></label>`;
+  return `<label class="f ${o.wide?'wide':''}">${label}<input data-p="${path}" ${o.num?'inputmode="decimal" data-num="1"':''} type="${o.type||'text'}" value="${esc(v)}" placeholder="${esc(o.ph||'')}"></label>`;
+}
+function photos(path,label){
+  const arr=getP(A,path)||[];
+  return `<div class="phgrp"><div class="lbl">${label} <span class="muted small">(${arr.length})</span></div><div class="photos">${arr.map((u,i)=>`<div class="ph"><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" loading="lazy"></a><button data-delph="${path}" data-i="${i}">×</button></div>`).join('')}<label class="addph">+<input type="file" accept="image/*" capture="environment" multiple data-ph="${path}"></label></div></div>`;
+}
+
+function render(){
+  const p=V.prefill||{};const ro=V.status==='verrouillée';
+  const cells=A.cells.map((c,ci)=>{
+    const cc=CEE.cellCalc(c);
+    const elig=[];
+    if(cc.H&&cc.H<5)elig.push('<div class="alert bad">Hauteur sous faîtage < 5 m : cellule non éligible.</div>');
+    if(c.closChauffe==='non')elig.push('<div class="alert bad">Le local doit être complètement clos et chauffé.</div>');
+    if(c.consigne&&CEE.n(c.consigne)<15)elig.push('<div class="alert warn">Consigne < 15 °C : à vérifier.</div>');
+    if(cc.illisible)elig.push('<div class="alert warn">Plaque illisible : photographier la marque et le modèle de l\'appareil (le bureau retrouvera la fiche technique ou fera signer une attestation de puissance).</div>');
+    return `<div class="cellcard"><div class="row"><b style="flex:1">Cellule ${ci+1}</b>${A.cells.length>1?`<button class="btn s d" data-delcell="${ci}">Supprimer</button>`:''}</div>
+    <div class="grid g3" style="margin-top:8px">
+      ${inp(`cells.${ci}.nom`,'Nom de la cellule',{wide:true})}
+      ${inp(`cells.${ci}.L`,'Longueur (m)',{num:1})}${inp(`cells.${ci}.l`,'Largeur (m)',{num:1})}
+      <label class="f">Surface au sol (m²)<input readonly value="${cc.surfBrute?CEE.fnum(cc.surfBrute,2):''}" placeholder="auto"></label>
+      ${!(CEE.n(c.L)&&CEE.n(c.l))?inp(`cells.${ci}.surface`,'Ou surface mesurée (m²)',{num:1}):''}
+      ${inp(`cells.${ci}.hFaitage`,'Hauteur sous faîtage / plafond (m)',{num:1})}${inp(`cells.${ci}.hBas`,'Hauteur au point bas (m)',{num:1})}
+      ${inp(`cells.${ci}.sStock`,'Surface de stockage / entrepôt à déduire (m²)',{num:1})}
+      ${inp(`cells.${ci}.sExclu`,'Autre surface à exclure : mezzanine, local fermé (m²)',{num:1})}
+      ${inp(`cells.${ci}.niveaux`,'Niveaux',{opts:['RDC seul','RDC + mezzanine','Plusieurs niveaux']})}
+      ${inp(`cells.${ci}.closChauffe`,'Local complètement clos et chauffé',{opts:[['oui','Oui'],['non','Non']]})}
+      ${inp(`cells.${ci}.communique`,'Communique avec (autre cellule)')}
+    </div>
+    <div class="alert info small">Volume retenu : ${cc.V?CEE.fnum(cc.V,2)+' m³':'–'} (surface nette ${cc.surfNette?CEE.fnum(cc.surfNette,2):'–'} m² × hauteur sous faîtage)</div>
+    <h3>Températures et régulation</h3>
+    <div class="grid g3">
+      ${inp(`cells.${ci}.consigne`,'Consigne en occupation (°C)',{num:1})}${inp(`cells.${ci}.tSol`,'T° mesurée au sol (°C)',{num:1})}${inp(`cells.${ci}.tPlafond`,'T° mesurée sous plafond (°C)',{num:1})}
+      <label class="f">Gradient<input readonly value="${cc.gradient!=null?cc.gradient.toFixed(1)+' °C':''}"></label>
+      ${inp(`cells.${ci}.thermostat`,'Thermostat / régulation existant',{opts:[['oui','Oui'],['non','Non']]})}
+      ${inp(`cells.${ci}.cta`,'CTA / ventilation mécanique',{opts:[['non','Non'],['oui','Oui']]})}
+      ${c.cta==='oui'?inp(`cells.${ci}.ctaDebit`,'Débit CTA (m³/h)',{num:1}):''}
+      ${inp(`cells.${ci}.destratExist`,'Déstratificateurs déjà en place',{opts:[['non','Non'],['oui','Oui']]})}
+    </div>
+    <h3>Chauffage (un bloc par type d'appareil)</h3>
+    ${c.generateurs.map((g,gi)=>{const kw=CEE.genKW(g);return `<div class="gen"><div class="row"><b class="small" style="flex:1">Appareil ${gi+1}</b>${c.generateurs.length>1?`<button class="btn s d" data-delgen="${ci}.${gi}">Retirer</button>`:''}</div>
+      <div class="grid g3" style="margin-top:6px">
+        <label class="f wide">Type<select data-gentype="${ci}.${gi}">${GEN_TYPES.map(([t,l])=>`<option ${g.designation===l?'selected':''}>${esc(l)}</option>`).join('')}</select></label>
+        ${inp(`cells.${ci}.generateurs.${gi}.marque`,'Marque')}${inp(`cells.${ci}.generateurs.${gi}.modele`,'Modèle / référence')}
+        ${inp(`cells.${ci}.generateurs.${gi}.nb`,'Nombre',{num:1})}
+        ${inp(`cells.${ci}.generateurs.${gi}.lisible`,'Plaque signalétique lisible',{opts:[['oui','Oui'],['non','Non']]})}
+        ${inp(`cells.${ci}.generateurs.${gi}.valeur`,'Puissance unitaire (plaque)',{num:1})}
+        ${inp(`cells.${ci}.generateurs.${gi}.unite`,'Unité',{opts:['kW','kcal/h','th/h','W']})}
+        <label class="f">Puissance totale<input readonly value="${kw?CEE.fnum(kw,2)+' kW':''}"></label>
+        ${inp(`cells.${ci}.generateurs.${gi}.centrale`,'Chaudière centrale commune à plusieurs cellules',{opts:[['non','Non'],['oui','Oui']]})}
+      </div></div>`}).join('')}
+    <button class="btn s" data-addgen="${ci}">+ Ajouter un type d'appareil</button>
+    <h3>Contraintes d'implantation</h3>
+    <div class="grid g3">
+      ${inp(`cells.${ci}.pontRoulant`,'Pont roulant',{opts:[['non','Non'],['oui','Oui']]})}
+      ${c.pontRoulant==='oui'?inp(`cells.${ci}.pontH`,'Hauteur haute du pont (m)',{num:1}):''}
+      ${inp(`cells.${ci}.structure`,'Charpente / accroche',{opts:['','Métallique','Bois','Béton','Bac acier','Autre']})}
+      ${inp(`cells.${ci}.notes`,'Remarques sur la cellule',{area:1,ph:'Obstacles, éclairage, racks, zones à éviter…'})}
+    </div>
+    ${elig.join('')}
+    ${PH_CELL.map(([k,l])=>photos(`cells.${ci}.photos.${k}`,l)).join('')}
+    </div>`}).join('');
+
+  $('#app').innerHTML=`
+  ${ro?'<div class="alert info">Cette visite a été verrouillée par le bureau : consultation seulement.</div>':''}
+  ${V.status==='soumise'?'<div class="alert ok">VT déjà envoyée. Vous pouvez encore corriger puis renvoyer.</div>':''}
+  <div class="card sec"><h2><span class="badge">1</span>Dossier</h2>
+    <div class="grid">
+      <label class="f">Client<input readonly value="${esc(p.client||'')}"></label>
+      <label class="f">SIRET<input readonly value="${esc(p.siret||'')}"></label>
+      <label class="f wide">Adresse des travaux<input readonly value="${esc(p.adresse||'')}"></label>
+      <label class="f">Fiche CEE<input readonly value="${esc(p.fiche||'')}"></label>
+      <label class="f">Typologie<input readonly value="${esc(p.typologie||'')}"></label>
+      <label class="f">Zone climatique<input readonly value="${esc(p.zone||'')}"></label>
+      <label class="f">Date prévue<input readonly value="${esc(V.datePrevue||'')}"></label>
+    </div>
+    ${p.instructions?`<div class="alert info">${esc(p.instructions)}</div>`:''}
+    ${p.adresse?`<div class="row" style="margin-top:8px"><a class="btn s" target="_blank" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.adresse)}">Itinéraire</a></div>`:''}
+  </div>
+  <div class="card sec"><h2><span class="badge">2</span>Visite et contact sur site</h2>
+    <div class="grid">
+      ${inp('visite.date','Date de la visite',{type:'date'})}${inp('visite.heure','Heure d\'arrivée',{type:'time'})}
+      ${inp('visite.technicien','Technicien / prestataire')}
+      ${inp('visite.contactNom','Contact sur site')}${inp('visite.contactFonction','Fonction')}
+      ${inp('visite.contactTel','Téléphone',{type:'tel'})}${inp('visite.contactEmail','E-mail',{type:'email'})}
+    </div>
+  </div>
+  <div class="card sec"><h2><span class="badge">3</span>Cellules à déstratifier</h2>
+    <p class="sub">Une cellule par volume chauffé distinct. Les zones de stockage / entrepôt ne sont pas éligibles : indiquez leur surface pour qu'elle soit déduite.</p>
+    ${cells}
+    <button class="btn" id="addCell">+ Ajouter une cellule</button>
+  </div>
+  <div class="card sec"><h2><span class="badge">4</span>Électricité et conditions d'intervention</h2>
+    <div class="grid">
+      ${inp('site.compteurs','Nombre de compteurs',{num:1})}${inp('site.puissanceSouscrite','Puissance souscrite (kVA)',{num:1})}
+      ${inp('site.pdl','PDL / PRM')}${inp('site.tableau','Tableau électrique (emplacement)')}
+      ${inp('site.distTableau','Distance tableau → appareils (m)',{num:1})}
+      ${inp('site.alimDispo','Alimentation disponible pour les déstratificateurs',{opts:['','Oui, départ libre','Non, à créer','À vérifier']})}
+      ${inp('site.acces','Moyen d\'accès en hauteur',{opts:['','Nacelle ciseaux','Nacelle télescopique / articulée','Échafaudage roulant','PIRL / escabeau','À définir']})}
+      ${inp('site.accesDims','Largeur / hauteur des accès (m)')}
+      ${inp('site.sol','Sol / circulation',{opts:['','Béton lisse','Béton brut','Enrobé','Encombré','Autre']})}
+      ${inp('site.horaires','Horaires d\'activité')}${inp('site.creneaux','Créneaux possibles pour les travaux')}
+      ${inp('site.prevention','Plan de prévention / EPI spécifiques',{opts:['','Non','Oui']})}
+      ${inp('site.contraintes','Contraintes (machines, ponts, process, ERP…)',{area:1})}
+      ${inp('site.observations','Observations du technicien',{area:1})}
+    </div>
+    ${PH_SITE.map(([k,l])=>photos(`photosSite.${k}`,l)).join('')}
+  </div>
+  <div class="card sec"><h2><span class="badge">5</span>Signatures</h2>
+    <div class="grid">
+      <div><div class="small muted">Technicien : ${esc(A.visite.technicien||'')}</div>${sigBlock('tech')}</div>
+      <div>${inp('signatures.clientNom','Nom du signataire client')}${sigBlock('client')}</div>
+    </div>
+  </div>`;
+  bind();check();
+}
+function sigBlock(k){const s=A.signatures[k];return s&&s.url?`<div><img src="${esc(s.url)}" style="max-width:100%;height:120px;border:1px solid var(--line);border-radius:8px;background:var(--color-surface)"><br><button class="btn s" data-resig="${k}">Refaire</button></div>`:`<canvas class="sig" data-sig="${k}"></canvas><div class="row" style="margin-top:4px"><button class="btn s" data-sigclear="${k}">Effacer</button><button class="btn s p" data-sigok="${k}">Valider la signature</button></div>`}
+
+function bind(){
+  document.querySelectorAll('[data-p]').forEach(el=>{el.addEventListener(el.tagName==='SELECT'?'change':'input',()=>{
+    let v=el.value; setP(A,el.dataset.p,v); changed();
+    if(el.tagName==='SELECT'||/\.(L|l|hFaitage|sStock|sExclu|surface|valeur|nb|unite|tSol|tPlafond|consigne)$/.test(el.dataset.p)){ if(el.tagName==='SELECT') render(); else softRefresh(); }
+  })});
+  document.querySelectorAll('[data-gentype]').forEach(el=>el.onchange=()=>{const [ci,gi]=el.dataset.gentype.split('.');const g=A.cells[ci].generateurs[gi];g.designation=el.value;g.type=(GEN_TYPES.find(x=>x[1]===el.value)||['conv'])[0];changed();render()});
+  $('#addCell')&&($('#addCell').onclick=()=>{A.cells.push(newCell(A.cells.length));changed();render()});
+  document.querySelectorAll('[data-delcell]').forEach(b=>b.onclick=()=>{if(confirm('Supprimer cette cellule ?')){A.cells.splice(+b.dataset.delcell,1);changed();render()}});
+  document.querySelectorAll('[data-addgen]').forEach(b=>b.onclick=()=>{A.cells[+b.dataset.addgen].generateurs.push({type:'conv',designation:GEN_TYPES[0][1],marque:'',modele:'',nb:1,valeur:'',unite:'kW',lisible:'oui',centrale:'non'});changed();render()});
+  document.querySelectorAll('[data-delgen]').forEach(b=>b.onclick=()=>{const [ci,gi]=b.dataset.delgen.split('.');A.cells[ci].generateurs.splice(gi,1);changed();render()});
+  document.querySelectorAll('[data-ph]').forEach(el=>el.onchange=()=>uploadPhotos(el.dataset.ph,el.files));
+  document.querySelectorAll('[data-delph]').forEach(b=>b.onclick=()=>{const arr=getP(A,b.dataset.delph);arr.splice(+b.dataset.i,1);changed();render()});
+  document.querySelectorAll('canvas[data-sig]').forEach(setupSig);
+  document.querySelectorAll('[data-sigclear]').forEach(b=>b.onclick=()=>{const c=document.querySelector(`canvas[data-sig="${b.dataset.sigclear}"]`);c.getContext('2d').clearRect(0,0,c.width,c.height);c._drawn=false});
+  document.querySelectorAll('[data-sigok]').forEach(b=>b.onclick=()=>saveSig(b.dataset.sigok));
+  document.querySelectorAll('[data-resig]').forEach(b=>b.onclick=()=>{A.signatures[b.dataset.resig]=null;changed();render()});
+}
+let softT=null;function softRefresh(){clearTimeout(softT);softT=setTimeout(()=>{const y=scrollY;const act=document.activeElement&&document.activeElement.dataset.p;const pos=document.activeElement&&document.activeElement.selectionStart;render();scrollTo(0,y);if(act){const el=document.querySelector(`[data-p="${act}"]`);if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch(e){}}}},700)}
+
+function setupSig(c){const r=c.getBoundingClientRect();c.width=r.width*devicePixelRatio;c.height=r.height*devicePixelRatio;const x=c.getContext('2d');x.scale(devicePixelRatio,devicePixelRatio);x.lineWidth=2.2;x.lineCap='round';x.strokeStyle='#0f2236';let d=false;
+  const pt=e=>{const b=c.getBoundingClientRect();const t=e.touches?e.touches[0]:e;return[t.clientX-b.left,t.clientY-b.top]};
+  const s=e=>{d=true;c._drawn=true;const[a,b]=pt(e);x.beginPath();x.moveTo(a,b);e.preventDefault()};
+  const m=e=>{if(!d)return;const[a,b]=pt(e);x.lineTo(a,b);x.stroke();e.preventDefault()};
+  const u=()=>d=false;
+  c.addEventListener('pointerdown',s);c.addEventListener('pointermove',m);addEventListener('pointerup',u)}
+async function saveSig(k){const c=document.querySelector(`canvas[data-sig="${k}"]`);if(!c._drawn)return toast('Signez d\'abord dans le cadre');const url=await sendImg(c.toDataURL('image/png'),'signature-'+k);if(url){A.signatures[k]={url,nom:k==='tech'?A.visite.technicien:A.signatures.clientNom,date:new Date().toISOString()};changed();render()}}
+
+function compress(file){return new Promise((res,rej)=>{const img=new Image();const u=URL.createObjectURL(file);img.onload=()=>{const max=1600;let{width:w,height:h}=img;if(w>max||h>max){const k=max/Math.max(w,h);w=Math.round(w*k);h=Math.round(h*k)}const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.72))};img.onerror=rej;img.src=u})}
+async function sendImg(dataUrl,kind){try{const r=await fetch('/api/vt?action=photo&t='+encodeURIComponent(T),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dataUrl,kind})});const d=await r.json();if(!r.ok)throw new Error(d.error);return d.url}catch(e){toast('Envoi de la photo impossible : '+e.message+' (vérifiez le réseau)');return null}}
+async function uploadPhotos(path,files){const arr=getP(A,path)||[];setP(A,path,arr);for(const f of files){toast('Envoi de la photo…');const url=await sendImg(await compress(f),path.split('.').pop());if(url){arr.push(url);changed()}}render();await saveNow()}
+
+function changed(){dirty=true;A._ts=Date.now();try{localStorage.setItem(LS,JSON.stringify(A))}catch(e){}$('#saveState').textContent='Modifications non enregistrées';clearTimeout(saveTimer);saveTimer=setTimeout(saveNow,2500);check()}
+async function saveNow(submit){
+  if(V.status==='verrouillée')return false;
+  try{$('#saveState').textContent='Enregistrement…';const r=await fetch('/api/vt?t='+encodeURIComponent(T),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({answers:A,submit:!!submit})});const d=await r.json();if(!r.ok)throw new Error(d.error);V.status=d.status;dirty=false;$('#saveState').textContent='Enregistré '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});return true}
+  catch(e){$('#saveState').textContent='Hors ligne : brouillon gardé sur le téléphone';return false}
+}
+function missing(){const m=[];A.cells.forEach((c,i)=>{const cc=CEE.cellCalc(c);const n='Cellule '+(i+1);if(!cc.surfBrute)m.push(n+' : dimensions');if(!cc.H)m.push(n+' : hauteur');if(!c.consigne)m.push(n+' : consigne');if(c.tSol===''||c.tPlafond===''||c.tSol==null||c.tPlafond==null)m.push(n+' : T° sol / plafond');(c.generateurs||[]).forEach((g,gi)=>{if(g.lisible!=='non'&&!CEE.n(g.valeur))m.push(n+' : puissance appareil '+(gi+1));if(g.lisible==='non'&&!g.marque)m.push(n+' : marque de l\'appareil '+(gi+1))});const ph=c.photos||{};['entree','interieur','generateurs','plaques'].forEach(k=>{if(!(ph[k]||[]).length)m.push(n+' : photo '+PH_CELL.find(x=>x[0]===k)[1].toLowerCase())})});if(!A.signatures.tech)m.push('Signature technicien');if(!A.signatures.client)m.push('Signature client');return m}
+function check(){const m=missing();$('#miss').textContent=m.length?m.length+' élément(s) manquant(s)':'VT complète';}
+$('#btnSave').onclick=async()=>{if(await saveNow())toast('Enregistré')};
+$('#btnSubmit').onclick=async()=>{const m=missing();if(m.length&&!confirm('Éléments manquants :\n- '+m.slice(0,14).join('\n- ')+(m.length>14?'\n…':'')+'\n\nEnvoyer quand même ?'))return;if(await saveNow(true)){localStorage.removeItem(LS);toast('VT envoyée au bureau. Merci !');render()}else toast('Envoi impossible pour l\'instant : réessayez avec du réseau')};
+addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+load();
+</script>
+</body>
+</html>

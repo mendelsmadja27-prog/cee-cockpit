@@ -1,0 +1,191 @@
+import { saveJSON, loadJSON, listLatest, removeKey, putFile, auth, hashKey, send, rid, validId } from './_lib.js';
+
+export const config = { api: { bodyParser: { sizeLimit: '4.5mb' } } };
+
+// Rôles : admin (tout), commercial (dossiers, VT, pas de suppression ni de paramètres),
+// technicien (dossiers où il a une tâche ou une VT, sans les finances), apporteur (ses dossiers, lecture, sans le détail des coûts)
+const CAN = {
+  admin: ['list', 'get', 'save', 'delete', 'trash', 'restore', 'purge', 'settings-write', 'vt', 'upload', 'users', 'task'],
+  commercial: ['list', 'get', 'save', 'vt', 'upload', 'task'],
+  technicien: ['list', 'get', 'task', 'upload'],
+  apporteur: ['list', 'get']
+};
+const can = (me, a) => (CAN[me.role] || []).includes(a);
+const TRASH_DAYS = 30;
+
+function mine(me, d) {
+  if (me.role === 'admin' || me.role === 'commercial') return true;
+  if (me.role === 'technicien') return (d.taches || []).some(t => t.assigne === me.id) || (d.vt && d.vt.assigneeId === me.id);
+  if (me.role === 'apporteur') return !!me.apporteur && d.apporteur === me.apporteur;
+  return false;
+}
+function slim(me, d) {
+  if (me.role === 'admin' || me.role === 'commercial') return d;
+  const o = { id: d.id, ref: d.ref, fiche: d.fiche, typologie: d.typologie, client: { raison: (d.client || {}).raison }, travaux: d.travaux, contact: d.contact, cells: d.cells, suivi: d.suivi, vt: d.vt, taches: d.taches, updatedAt: d.updatedAt, createdAt: d.createdAt, apporteur: d.apporteur };
+  if (me.role === 'apporteur') { o.cache = d.cache || {}; delete o.contact; delete o.taches; }
+  return o;
+}
+
+export default async function handler(req, res) {
+  const me = await auth(req);
+  if (!me) return send(res, 401, { error: 'Clé d\'accès invalide' });
+  const a = req.query.action;
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  const deny = () => send(res, 403, { error: 'Action réservée à un autre rôle' });
+  try {
+    if (a === 'ping') return send(res, 200, { ok: true, me });
+
+    if (a === 'list') {
+      if (!can(me, 'list')) return deny();
+      const [all, vts] = await Promise.all([listLatest('dossiers/'), listLatest('vt/')]);
+      const now = Date.now();
+      // purge de la corbeille au-delà de 30 jours
+      const expired = all.filter(d => d.deletedAt && now - Date.parse(d.deletedAt) > TRASH_DAYS * 864e5);
+      if (expired.length) await Promise.all(expired.map(d => removeKey('dossiers/' + d.id)));
+      const dossiers = all.filter(d => !d.deletedAt && mine(me, d)).map(d => slim(me, d));
+      const ids = new Set(dossiers.map(d => d.id));
+      return send(res, 200, { dossiers, vts: vts.filter(v => ids.has(v.dossierId)).map(v => ({ id: v.id, dossierId: v.dossierId, status: v.status, updatedAt: v.updatedAt, submittedAt: v.submittedAt, datePrevue: v.datePrevue, assignee: v.assignee })) });
+    }
+    if (a === 'get') {
+      if (!can(me, 'get') || !validId(req.query.id)) return deny();
+      const d = await loadJSON('dossiers/' + req.query.id) || {};
+      if (d.id && (!mine(me, d) || (d.deletedAt && me.role !== 'admin'))) return deny();
+      // rapport PDF du formulaire de VT : rangé automatiquement dans les pièces du dossier
+      if (d.id && d.vt && validId(d.vt.id) && !(d.docs && d.docs.vt && d.docs.vt.url)) {
+        try { const v = await loadJSON('vt/' + d.vt.id); const pdf = v && v.answers && v.answers.pdf; if (pdf) { d.docs = d.docs || {}; d.docs.vt = Object.assign({}, d.docs.vt, { url: pdf, statut: 'reçu', nom: 'Rapport de visite technique.pdf' }); } } catch (_) { }
+      }
+      return send(res, 200, d.id ? slim(me, d) : {});
+    }
+    if (a === 'save' && req.method === 'POST') {
+      if (!can(me, 'save')) return deny();
+      const d = body;
+      if (!d.id) { d.id = rid(16); d.createdAt = new Date().toISOString(); d.createdBy = me.id; }
+      if (!validId(d.id)) return send(res, 400, { error: 'id' });
+      const prev = await loadJSON('dossiers/' + d.id);
+      if (prev && prev.deletedAt) return send(res, 409, { error: 'Ce dossier est dans la corbeille' });
+      d.updatedAt = new Date().toISOString(); d.updatedBy = me.nom;
+      await saveJSON('dossiers/' + d.id, d);
+      return send(res, 200, { ok: true, id: d.id, updatedAt: d.updatedAt });
+    }
+    // Tâches : un technicien ne peut changer que l'état et la note de ses propres tâches
+    if (a === 'task' && req.method === 'POST') {
+      if (!can(me, 'task') || !validId(req.query.id)) return deny();
+      const d = await loadJSON('dossiers/' + req.query.id);
+      if (!d || d.deletedAt || !mine(me, d)) return deny();
+      d.taches = d.taches || [];
+      const t = d.taches.find(x => x.id === body.id);
+      if (!t) return send(res, 404, { error: 'Tâche introuvable' });
+      if (me.role === 'technicien' && t.assigne !== me.id) return deny();
+      ['statut', 'note'].forEach(k => { if (body[k] !== undefined) t[k] = String(body[k]).slice(0, 2000); });
+      if (body.statut === 'fait') { t.faitLe = new Date().toISOString(); t.faitPar = me.nom; }
+      d.updatedAt = new Date().toISOString(); d.updatedBy = me.nom;
+      await saveJSON('dossiers/' + d.id, d);
+      return send(res, 200, { ok: true });
+    }
+    // Corbeille
+    if (a === 'delete' && req.method === 'POST') {
+      if (!can(me, 'delete') || !validId(req.query.id)) return deny();
+      const d = await loadJSON('dossiers/' + req.query.id);
+      if (!d) return send(res, 404, { error: 'Dossier introuvable' });
+      d.deletedAt = new Date().toISOString(); d.deletedBy = me.nom;
+      await saveJSON('dossiers/' + d.id, d);
+      return send(res, 200, { ok: true, purgeLe: new Date(Date.now() + TRASH_DAYS * 864e5).toISOString() });
+    }
+    if (a === 'trash') {
+      if (!can(me, 'trash')) return deny();
+      const all = await listLatest('dossiers/');
+      return send(res, 200, { dossiers: all.filter(d => d.deletedAt).map(d => ({ id: d.id, ref: d.ref, raison: (d.client || {}).raison, ville: (d.travaux || {}).ville, deletedAt: d.deletedAt, deletedBy: d.deletedBy, purgeLe: new Date(Date.parse(d.deletedAt) + TRASH_DAYS * 864e5).toISOString() })) });
+    }
+    if (a === 'restore' && req.method === 'POST') {
+      if (!can(me, 'restore') || !validId(req.query.id)) return deny();
+      const d = await loadJSON('dossiers/' + req.query.id);
+      if (!d) return send(res, 404, { error: 'Dossier introuvable' });
+      delete d.deletedAt; delete d.deletedBy; d.updatedAt = new Date().toISOString();
+      await saveJSON('dossiers/' + d.id, d);
+      return send(res, 200, { ok: true });
+    }
+    if (a === 'purge' && req.method === 'POST') {
+      if (!can(me, 'purge') || !validId(req.query.id)) return deny();
+      const d = await loadJSON('dossiers/' + req.query.id);
+      if (!d || !d.deletedAt) return send(res, 400, { error: 'Seul un dossier déjà dans la corbeille peut être effacé' });
+      await removeKey('dossiers/' + req.query.id);
+      return send(res, 200, { ok: true });
+    }
+
+    if (a === 'settings') {
+      if (req.method === 'POST') {
+        if (!can(me, 'settings-write')) return deny();
+        body.updatedAt = new Date().toISOString(); await saveJSON('settings', body); return send(res, 200, { ok: true });
+      }
+      const s = await loadJSON('settings') || null;
+      if (s && me.role !== 'admin' && me.role !== 'commercial') { const { entreprise, techniciens, intervenants } = s; return send(res, 200, { entreprise, techniciens, intervenants, restreint: true }); }
+      return send(res, 200, s);
+    }
+
+    // Utilisateurs (administrateur)
+    if (a === 'users') {
+      if (!can(me, 'users')) return deny();
+      const U = (await loadJSON('users')) || { users: [] };
+      return send(res, 200, { users: U.users.map(({ keyHash, ...u }) => u) });
+    }
+    if (a === 'user-save' && req.method === 'POST') {
+      if (!can(me, 'users')) return deny();
+      const U = (await loadJSON('users')) || { users: [] };
+      const roles = Object.keys(CAN);
+      if (!body.nom || !roles.includes(body.role)) return send(res, 400, { error: 'Nom et rôle obligatoires' });
+      let u = body.id && U.users.find(x => x.id === body.id), key = null;
+      if (!u) { u = { id: rid(12), createdAt: new Date().toISOString() }; U.users.push(u); body.resetKey = true; }
+      Object.assign(u, { nom: String(body.nom).slice(0, 80), email: String(body.email || '').slice(0, 120), tel: String(body.tel || '').slice(0, 40), role: body.role, apporteur: String(body.apporteur || '').slice(0, 120), actif: body.actif !== false });
+      if (body.resetKey) { key = rid(24); u.keyHash = hashKey(key); u.keySetAt = new Date().toISOString(); }
+      await saveJSON('users', U);
+      const { keyHash, ...pub } = u;
+      return send(res, 200, { ok: true, user: pub, key });
+    }
+    if (a === 'user-delete' && req.method === 'POST') {
+      if (!can(me, 'users')) return deny();
+      const U = (await loadJSON('users')) || { users: [] };
+      U.users = U.users.filter(x => x.id !== body.id);
+      await saveJSON('users', U);
+      return send(res, 200, { ok: true });
+    }
+    // Annuaire léger pour assigner les tâches (tous les rôles internes)
+    if (a === 'team') {
+      if (me.role === 'apporteur') return deny();
+      const U = (await loadJSON('users')) || { users: [] };
+      return send(res, 200, { users: [{ id: 'owner', nom: 'Administrateur', role: 'admin' }, ...U.users.filter(u => u.actif !== false).map(u => ({ id: u.id, nom: u.nom, role: u.role, email: u.email, tel: u.tel }))] });
+    }
+
+    if (a === 'vt-create' && req.method === 'POST') {
+      if (!can(me, 'vt')) return deny();
+      const id = rid(20);
+      const vt = { id, dossierId: body.dossierId, mode: body.mode, assignee: body.assignee || '', datePrevue: body.datePrevue || '', prefill: body.prefill || {}, answers: {}, status: 'envoyée', createdAt: new Date().toISOString() };
+      vt.updatedAt = vt.createdAt;
+      await saveJSON('vt/' + id, vt);
+      return send(res, 200, { ok: true, id });
+    }
+    if (a === 'vt-get') {
+      if (!can(me, 'get') || !validId(req.query.id)) return deny();
+      return send(res, 200, await loadJSON('vt/' + req.query.id) || {});
+    }
+    if (a === 'vt-update' && req.method === 'POST') {
+      if (!can(me, 'vt') || !validId(req.query.id)) return deny();
+      const vt = await loadJSON('vt/' + req.query.id);
+      if (!vt) return send(res, 404, { error: 'VT introuvable' });
+      ['status', 'prefill', 'assignee', 'datePrevue', 'mode'].forEach(k => { if (body[k] !== undefined) vt[k] = body[k]; });
+      vt.updatedAt = new Date().toISOString();
+      await saveJSON('vt/' + req.query.id, vt);
+      return send(res, 200, { ok: true });
+    }
+    if (a === 'upload' && req.method === 'POST') {
+      if (!can(me, 'upload')) return deny();
+      const m = /^data:([^;]+);base64,(.+)$/.exec(body.dataUrl || '');
+      if (!m) return send(res, 400, { error: 'fichier' });
+      const safe = String(body.name || 'document').normalize('NFD').replace(/[^\w.\-]+/g, '_').slice(0, 80);
+      const url = await putFile(`docs/${validId(body.dossierId) ? body.dossierId : 'divers'}/${safe}`, Buffer.from(m[2], 'base64'), m[1]);
+      return send(res, 200, { ok: true, url });
+    }
+    return send(res, 400, { error: 'Action inconnue' });
+  } catch (e) {
+    return send(res, 500, { error: String(e && e.message || e) });
+  }
+}

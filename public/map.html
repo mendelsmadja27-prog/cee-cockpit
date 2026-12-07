@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan de situation</title>
+<meta name="description" content="Plan de situation imprimable : vue aérienne, bâtiments concernés et parcelles cadastrales du chantier.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: polish · printable site plan, kept */
+:root{--color-ink:#13233D;--color-brand:#2A5499;--color-muted:#5F6E84;--color-rule:#DCE3EA;--color-field:#CFD8E3;--color-surface:#FFFFFF;--color-bat:#E11D48;--color-parcel:#CA8A04;--color-point:#2563EB;--font-body:Archivo,"Helvetica Neue",Arial,sans-serif}
+html,body{overflow-x:clip}
+body{font-family:var(--font-body);color:var(--color-ink);margin:0;padding:16px 20px;font-size:11pt}
+h1{font-size:16pt;margin:0 0 4px;color:var(--color-brand);text-wrap:balance}.muted{color:var(--color-muted);font-size:9.5pt}
+#map{height:62vh;min-height:420px;border:1px solid var(--color-field);border-radius:6px;margin:12px 0}
+table{width:100%;border-collapse:collapse;margin:8px 0}td,th{padding:4px 8px;border-bottom:1px solid var(--color-rule);text-align:left;font-size:10pt}
+th{color:var(--color-muted);font-weight:600;font-size:9pt;border-bottom:1.5px solid var(--color-ink)}td.r,th.r{text-align:right}
+:focus-visible{outline:2px solid var(--color-brand);outline-offset:2px}.pb:active{transform:translateY(1px)}.pb:disabled{opacity:.5}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}.leg span{display:inline-block;width:14px;height:10px;margin:0 4px 0 12px;vertical-align:middle}
+.pb{position:fixed;top:10px;right:12px;z-index:1000;padding:8px 12px;border-radius:8px;border:1px solid var(--color-field);background:var(--color-surface);cursor:pointer}
+@media print{.pb{display:none}#map{height:150mm}body{padding:0}@page{size:A4 portrait;margin:10mm}}
+</style>
+</head>
+<body>
+<button class="pb" onclick="print()">Imprimer / PDF</button>
+<div id="hd"><h1>Plan de situation</h1><div class="muted">Chargement…</div></div>
+<div id="map"></div>
+<div class="leg muted">Légende :<span style="background:var(--color-bat)"></span>bâtiments concernés<span style="border:2px dashed var(--color-parcel);height:6px"></span>parcelles cadastrales<span style="background:var(--color-point);border-radius:50%;width:10px"></span>adresse des travaux</div>
+<div class="cols" id="tbl"></div>
+<p class="muted">Sources : photographie aérienne et BD TOPO © IGN, Géoplateforme ; parcelles : cadastre (API Carto IGN). Emprises et hauteurs sont des estimations à confirmer lors de la visite technique.</p>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/calc.js"></script>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const m2 = x => CEE.fnum(x || 0, 0) + ' m²';
+(async () => {
+  const id = new URLSearchParams(location.search).get('d'); const key = localStorage.getItem('cee-key') || '';
+  const r = await fetch('/api/data?action=get&id=' + encodeURIComponent(id || ''), { headers: { 'x-key': key } });
+  if (!r.ok) { document.getElementById('hd').innerHTML = '<h1>Plan de situation</h1><p>Accès refusé : ouvre d\'abord l\'espace bureau dans ce navigateur.</p>'; return; }
+  const D = await r.json(); const t = D.travaux || {}; const c = t.cad || { bats: [], parcelles: [] };
+  document.title = 'Plan de situation : ' + ((D.client || {}).raison || D.ref);
+  document.getElementById('hd').innerHTML = `<h1>Plan de situation : ${esc((D.client || {}).raison || '')}</h1><div class="muted">Dossier ${esc(D.ref || '')}, ${esc(D.fiche || '')}, ${esc(t.adresse || '')}, zone ${esc(t.zone || '')}${t.altitude ? ', altitude ' + esc(t.altitude) + ' m' : ''}. Édité le ${new Date().toLocaleDateString('fr-FR')}.</div>`;
+  const map = L.map('map', { maxZoom: 20 }).setView([t.lat, t.lon], 18);
+  L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg', { maxZoom: 20, maxNativeZoom: 19, attribution: '© IGN' }).addTo(map);
+  const ll = polys => polys.map(p => p.map(r => r.map(x => [x[1], x[0]])));
+  const b = [];
+  (c.parcelles || []).forEach(p => { const l = L.polygon(ll(p.polys), { color: '#facc15', weight: 3, dashArray: '6 4', fill: false }).addTo(map); l.bindTooltip(`${p.section} ${p.numero}`, { permanent: true, direction: 'center', className: '' }); b.push(l.getBounds()); });
+  (c.bats || []).forEach((x, i) => { const l = L.polygon(ll(x.polys), { color: '#e11d48', weight: 3, fillColor: '#e11d48', fillOpacity: 0.3 }).addTo(map); l.bindTooltip(String(i + 1), { permanent: true, direction: 'center' }); b.push(l.getBounds()); });
+  L.circleMarker([t.lat, t.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1 }).addTo(map);
+  if (b.length) { let bb = b[0]; b.slice(1).forEach(x => bb = bb.extend(x)); map.fitBounds(bb.pad(0.2), { maxZoom: 19 }); }
+  const totP = (c.parcelles || []).reduce((s, p) => s + (p.contenance || 0), 0), totE = (c.bats || []).reduce((s, x) => s + (x.emprise || 0), 0);
+  document.getElementById('tbl').innerHTML = `<div><b>Références cadastrales</b><table><thead><tr><th>Section</th><th>N°</th><th>Commune</th><th class="r">Contenance</th></tr></thead><tbody>${(c.parcelles || []).map(p => `<tr><td>${esc(p.section)}</td><td>${esc(p.numero)}</td><td>${esc(p.commune || '')}</td><td class="r">${m2(p.contenance)}</td></tr>`).join('')}<tr><td colspan="3"><b>Total</b></td><td class="r"><b>${m2(totP)}</b></td></tr></tbody></table></div>
+  <div><b>Bâtiments concernés</b><table><thead><tr><th>#</th><th>Usage</th><th class="r">Emprise</th><th class="r">H faîtage est.</th></tr></thead><tbody>${(c.bats || []).map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.usage || x.nature || '–')}</td><td class="r">${m2(x.emprise)}</td><td class="r">${x.hFaitage != null ? CEE.fnum(x.hFaitage, 1) + ' m' : '–'}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="r"><b>${m2(totE)}</b></td><td></td></tr></tbody></table></div>`;
+})();
+</script>
+</body>
+</html>
