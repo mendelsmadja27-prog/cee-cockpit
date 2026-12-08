@@ -374,3 +374,30 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #rows tr.site-row td{background:var(--color-surface-2,#f8fafc);font-size:.95em}
 #rows tr.cli-row td{border-top:2px solid var(--color-line,#e2e8f0)}
 </style>`);
+
+// ---------- Corbeille : sélection multiple, restaurer ou effacer en lot ----------
+if (typeof renderTrash === 'function') {
+  const _trashSites = renderTrash;
+  renderTrash = async function () {
+    await _trashSites.apply(this, arguments);
+    const tb = $('#app table.ledger'); if (!tb) return;
+    const rows = [...tb.querySelectorAll('tbody tr')].filter(tr => tr.querySelector('[data-rs]'));
+    tb.querySelector('thead tr').insertAdjacentHTML('afterbegin', '<th style="width:36px"><input type="checkbox" id="trAll" aria-label="Tout sélectionner" style="width:auto"></th>');
+    rows.forEach(tr => tr.insertAdjacentHTML('afterbegin', `<td><input type="checkbox" class="trSel" value="${esc(tr.querySelector('[data-rs]').dataset.rs)}" aria-label="Sélectionner" style="width:auto"></td>`));
+    tb.insertAdjacentHTML('beforebegin', `<div class="row" id="trBar" style="gap:8px;align-items:center;margin:8px 0"><span class="small muted" id="trN">Aucun dossier sélectionné</span>
+      <button class="btn s" type="button" id="trSelAll">Tout sélectionner</button><button class="btn s" type="button" id="trRs" disabled>Restaurer la sélection</button><button class="btn s d" type="button" id="trPg" disabled>Effacer définitivement la sélection</button></div>`);
+    const sel = () => $$('.trSel:checked').map(x => x.value);
+    const upd = () => { const n = sel().length; $('#trN').textContent = n ? `${n} dossier${n > 1 ? 's' : ''} sélectionné${n > 1 ? 's' : ''}` : 'Aucun dossier sélectionné'; $('#trRs').disabled = $('#trPg').disabled = !n; $('#trAll').checked = n && n === rows.length; $('#trAll').indeterminate = n > 0 && n < rows.length; $('#trSelAll').textContent = n === rows.length ? 'Tout désélectionner' : 'Tout sélectionner'; };
+    $$('.trSel').forEach(c => c.onchange = upd);
+    const all = v => { $$('.trSel').forEach(c => c.checked = v); upd(); };
+    $('#trAll').onchange = e => all(e.target.checked);
+    $('#trSelAll').onclick = () => all(sel().length !== rows.length);
+    const run = async (act, label) => {
+      const ids = sel(); let ok = 0;
+      for (const id of ids) { try { await api(act, { q: { id }, body: {} }); ok++; } catch (e) { toast(e.message); } }
+      toast(`${ok} dossier${ok > 1 ? 's' : ''} ${label}`); renderTrash();
+    };
+    $('#trRs').onclick = () => run('restore', 'restauré(s)');
+    $('#trPg').onclick = () => { const n = sel().length; if (confirm(`Effacer définitivement ${n} dossier${n > 1 ? 's' : ''} ? Cette action ne peut pas être annulée.`)) run('purge', 'effacé(s) définitivement'); };
+  };
+}
