@@ -152,9 +152,9 @@ export default async function handler(req, res) {
     if (type === 'postes') { // postes HTA/BT des gestionnaires de réseau (Agence ORE) les plus proches
       const lo = +lon, la = +lat; if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
       const pt = `geom'POINT(${lo} ${la})'`, u = new URL('https://opendata.agenceore.fr/api/explore/v2.1/catalog/datasets/postes-de-distribution-publique-postes-htabt/records');
-      u.searchParams.set('where', `within_distance(geo_point_2d, ${pt}, 1000m)`); u.searchParams.set('order_by', `distance(geo_point_2d, ${pt})`); u.searchParams.set('limit', '6');
+      u.searchParams.set('where', `within_distance(geo_point_2d, ${pt}, 600m)`); u.searchParams.set('limit', '100');
       const d = await j(u.toString());
-      const out = (d.results || []).map(r => { let g = r.geometry; try { g = typeof g === 'string' ? JSON.parse(g) : g; } catch (_) { g = null; } const c = g && g.coordinates; return c ? { grd: r.nom_grd || '', nom: r.nom_poste || '', commune: r.commune || '', lon: c[0], lat: c[1], distance: Math.round(distM([lo, la], c)) } : null; }).filter(Boolean);
+      const out = (d.results || []).map(r => { let g = r.geometry; try { g = typeof g === 'string' ? JSON.parse(g) : g; } catch (_) { g = null; } const c = g && g.coordinates; return c ? { grd: r.nom_grd || '', nom: r.nom_poste || '', commune: r.commune || '', lon: c[0], lat: c[1], distance: Math.round(distM([lo, la], c)) } : null; }).filter(Boolean).sort((a, b) => a.distance - b.distance).slice(0, 6);
       return send(res, 200, { postes: out, total: d.total_count || 0, source: 'Agence ORE, postes de distribution publique HTA/BT' });
     }
     if (type === 'rdc') { // réseau de chaleur le plus proche (France Chaleur Urbaine) et sa fiche

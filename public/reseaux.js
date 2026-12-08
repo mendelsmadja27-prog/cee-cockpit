@@ -38,8 +38,8 @@ function resCard(d) {
   // électricité
   let el = `<h3>Électricité</h3>`;
   if (C.busy) el += '<p class="small muted">Recherche des postes électriques…</p>';
-  else if (P.err) el += `<div class="alert warn small">Postes électriques indisponibles (${esc(P.err)}).</div>`;
-  else if (!ps.length) el += '<div class="alert info small">Aucun poste de distribution publique à moins d\'1 km dans les données ouvertes.</div>';
+  else if (P.err) el += `<div class="alert warn small" data-nogo="1">Postes électriques momentanément indisponibles (${esc(P.err)}). <button class="btn s" type="button" data-resre="1">Réessayer</button></div>`;
+  else if (!ps.length) el += '<div class="alert info small">Aucun poste de distribution publique à moins de 600 m dans les données ouvertes.</div>';
   else el += `<p class="small">Gestionnaire du réseau : <b>${esc(grd || '–')}</b>. Poste de quartier le plus proche à <b>${ps[0].distance} m</b>${ps.length > 1 ? `, puis ${ps.slice(1, 4).map(p => p.distance + ' m').join(', ')}` : ''}.</p>`;
   el += `<div class="grid g3"><label class="f">Puissance souscrite actuelle (kVA)<input data-el="souscrite" inputmode="decimal" value="${esc(e.souscrite ?? '')}" placeholder="voir la facture ou le compteur"></label>
     <label class="f">Puissance ajoutée par le projet (kW)<input data-el="ajout" inputmode="decimal" value="${esc(e.ajout ?? '')}" placeholder="${b.v ? esc(fnum(Math.round(b.v))) + ' (estimation)' : 'puissance absorbée des PAC'}"></label>
@@ -56,7 +56,7 @@ function resCard(d) {
   // chaleur
   let ch = `<h3 style="margin-top:14px">Réseau de chaleur</h3>`;
   if (C.busy) ch += '<p class="small muted">Recherche du réseau de chaleur…</p>';
-  else if (R.err) ch += `<div class="alert warn small">France Chaleur Urbaine indisponible (${esc(R.err)}).</div>`;
+  else if (R.err) ch += `<div class="alert warn small" data-nogo="1">France Chaleur Urbaine momentanément indisponible (${esc(R.err)}). <button class="btn s" type="button" data-resre="1">Réessayer</button></div>`;
   else if (!R.id) ch += `<div class="alert info small">Aucun réseau de chaleur référencé à proximité. <a target="_blank" rel="noopener" href="${fcuUrl(d.travaux)}">Voir la carte autour du site</a></div>`;
   else {
     const dist = R.distance, lab = dist == null ? '' : dist < 1000 ? dist + ' m' : fnum(dist / 1000, 1) + ' km';
@@ -73,6 +73,7 @@ function resCard(d) {
 
 function resBind(d) {
   const re = $('#resRe'); if (re) re.onclick = () => resLoad(true);
+  $$('[data-resre]').forEach(b => b.onclick = e => { e.stopPropagation(); resLoad(true); });
   $$('[data-el]').forEach(el => el.onchange = () => { d.elec = d.elec || {}; d.elec[el.dataset.el] = el.value; dirtyD(); resPut(true); });
   const ed = $('#grdEdit'); if (ed) ed.onclick = () => $('#grdForm').classList.toggle('hide');
   const ok = $('#grdOk'); if (ok) ok.onclick = () => {

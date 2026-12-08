@@ -1,6 +1,6 @@
 /* Alertes cliquables : un clic sur un message orange ou rouge mène au champ à corriger (dans l'onglet courant ou un autre onglet du dossier). */
 (function () {
-  const SEL = '#app .alert, #app .pill.b, #app .pill.w';
+  const SEL = '#app .alert:not([data-nogo]), #app .pill.b, #app .pill.w';
   const STOP = new Set('renseignez saisissez choisissez indiquez ajoutez completez manque manquant manquante manquantes aucun aucune pour dans avec sans plus moins doit doivent etre cette votre leur sont lors entre apres avant dossier une des les par sur que qui pas est'.split(' '));
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const words = s => norm(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOP.has(w));
