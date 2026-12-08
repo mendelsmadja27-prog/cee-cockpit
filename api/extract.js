@@ -38,6 +38,30 @@ Règles :
 - Une cellule par volume chauffé distinct décrit dans le rapport ; s'il n'y en a qu'un, une seule cellule.
 - Si le rapport donne une puissance totale sans détail, une seule ligne avec nb "1" et cette puissance.`;
 
+// rapports pour toute autre opération CEE (PAC, isolation, équilibrage, ECS…) : bâtiment et chaufferie, pas de cellules
+const SCHEMA_GEN = `{
+  "fiche": "fiche CEE du dossier si le rapport la confirme, sinon vide",
+  "visite": { "date": "AAAA-MM-JJ", "technicien": "", "societe": "", "contactNom": "", "contactFonction": "", "contactTel": "", "contactEmail": "" },
+  "entreprise": { "raison": "bénéficiaire : syndic, copropriété, bailleur, société ou particulier", "siret": "", "siren": "", "naf": "", "tva": "", "dirigeant": "", "siege": "", "adresse": "rue des travaux (sans CP ni ville)", "cp": "", "ville": "", "siretEtab": "" },
+  "batiment": { "type": "immeuble résidentiel, maison, bureaux, école, EHPAD…", "nbBatiments": "", "nbLogements": "", "surface": "surface chauffée en m²", "niveaux": "", "annee": "année de construction", "observations": "" },
+  "chauffage": {
+    "chaudieres": [ { "marque": "", "modele": "", "puissance": "puissance utile unitaire en kW", "nb": "", "energie": "gaz|fioul|electricite|bois|reseau|autre", "annee": "", "etat": "" } ],
+    "regime": "température de départ d'eau en °C", "emetteurs": "radiateurs, plancher chauffant…", "ecs": "production d'eau chaude sanitaire", "besoin": "besoin ou déperditions en kW", "tbase": "température extérieure de base en °C",
+    "pompes": "circulateurs et vannes d'équilibrage", "regulation": "", "local": "chaufferie : accès, emplacement possible d'une PAC, place disponible", "observations": ""
+  },
+  "isolation": { "description": "parois, réseaux, points singuliers à isoler avec quantités" },
+  "site": { "compteurs": "", "puissanceSouscrite": "kVA", "pdl": "", "acces": "", "contraintes": "", "observations": "" },
+  "manquants": ["informations importantes absentes du rapport pour monter le dossier CEE de cette fiche"]
+}`;
+const sysGen = fiche => `Tu lis des rapports de visite technique pour des opérations d'économies d'énergie (CEE), rédigés par des sociétés différentes avec des mises en page différentes. ${fiche ? `L'opération du dossier est la fiche ${fiche} : lis le rapport en fonction de cette fiche (ne parle pas de déstratification si ce n'est pas la fiche).` : ''}
+Tu en extrais les données et tu réponds UNIQUEMENT par un objet JSON valide, sans texte autour, au format suivant :
+${SCHEMA_GEN}
+Règles :
+- Ne jamais inventer : une valeur absente du rapport reste "" (ou [] pour une liste).
+- Nombres avec un point décimal, sans unité. Convertis en kW une puissance donnée en W, kcal/h (÷ 860) ou th/h (÷ 860).
+- Une ligne par modèle de chaudière identique, avec le nombre dans "nb".`;
+const isDestrat = f => /^(IND-BA-110|BAT-TH-142)$/.test(String(f || ''));
+
 function extractJSON(t) {
   t = String(t || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
   try { return JSON.parse(t); } catch (_) { }
@@ -61,6 +85,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'POST' });
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const text = String(body.text || '').slice(0, 120000);
+  const fiche = String(body.fiche || '').slice(0, 40), sysPrompt = isDestrat(fiche) ? SYSTEM : sysGen(fiche);
   const images = (Array.isArray(body.images) ? body.images : []).filter(u => /^data:image\/(png|jpe?g|webp);base64,/.test(u)).slice(0, 10);
   if (!text.trim() && !images.length) return send(res, 400, { error: 'Document vide' });
 
@@ -74,7 +99,7 @@ export default async function handler(req, res) {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'x-api-key': akey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: process.env.VT_ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 8000, temperature: 0, system: SYSTEM, messages: [{ role: 'user', content: blocks }] })
+        body: JSON.stringify({ model: process.env.VT_ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 8000, temperature: 0, system: sysPrompt, messages: [{ role: 'user', content: blocks }] })
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) return send(res, 502, { error: 'Lecture IA indisponible (Anthropic) : ' + ((d.error && (d.error.message || d.error.type)) || r.status) });
@@ -89,7 +114,7 @@ export default async function handler(req, res) {
       const r = await fetch(GATEWAY, {
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens: 8000, temperature: 0, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content }] })
+        body: JSON.stringify({ model, max_tokens: 8000, temperature: 0, messages: [{ role: 'system', content: sysPrompt }, { role: 'user', content }] })
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok) { GOOD_MODEL = model; return send(res, 200, { ok: true, data: extractJSON(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content), model }); }

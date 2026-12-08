@@ -141,7 +141,7 @@ function vtxBind() {
       const urls = [];
       for (const f of files) { let u = ''; if (f.size <= 3.2e6) { try { u = (await api('upload', { body: { dataUrl: await vtxDataUrl(f), name: 'VT-externe-' + f.name, dossierId: D.id } })).url; } catch (_) { } } urls.push(u); }
       step('Lecture du rapport par l\'IA (20 à 60 secondes)…');
-      const r = await fetch('/api/extract', { method: 'POST', headers: { 'x-key': KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: files.map(f => f.name).join(', '), text: doc.text, images: doc.images }) });
+      const r = await fetch('/api/extract', { method: 'POST', headers: { 'x-key': KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: files.map(f => f.name).join(', '), text: doc.text, images: doc.images, fiche: D.fiche || '', typeOp: D.typeOp || '' }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Lecture impossible');
       step('');
@@ -181,4 +181,48 @@ tabVT = async function () {
   };
   $$('.vtopt').forEach(b => b.onclick = () => pick(b.dataset.m));
   pick(D.vt.externe ? 'import' : (D.vt.choix || ''));
+};
+
+// ---------- Rapport d'une opération autre que la déstratification : bâtiment et chaufferie ----------
+const vtxIsDestrat = () => /^(IND-BA-110|BAT-TH-142)$/.test(D.fiche || '');
+const _vtxPreview_gen = vtxPreview;
+vtxPreview = function (x, files) {
+  if (vtxIsDestrat() || !(x.chauffage || x.batiment)) return _vtxPreview_gen(x, files);
+  const v = x.visite || {}, e = x.entreprise || {}, b = x.batiment || {}, ch = x.chauffage || {}, ch0 = Array.isArray(ch.chaudieres) ? ch.chaudieres : [];
+  const row = (k, val) => val ? `<tr><td>${k}</td><td>${esc(val)}</td></tr>` : '';
+  const P = (D.pac || {}).site || {}, has = (P.chaudieres || []).length;
+  return `<div class="card" id="vtxPrev"><h2>Ce que le rapport contient</h2>
+    <p class="sub">${esc(files.map(f => f.name).join(', '))}, visite du ${esc(frDate(v.date) || '–')}${v.technicien ? ' par ' + esc(v.technicien) : ''}${v.societe ? ' (' + esc(v.societe) + ')' : ''}. Lu pour l'opération ${esc(D.fiche || 'du dossier')}.</p>
+    <table class="tbl"><tbody>
+      <tr><td>Bénéficiaire</td><td><b>${esc(e.raison || '–')}</b>${e.siret ? ', SIRET ' + esc(e.siret) : ''}</td></tr>
+      <tr><td>Adresse des travaux</td><td>${esc([e.adresse, [e.cp, e.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ') || '–')}</td></tr>
+      <tr><td>Contact sur site</td><td>${esc([v.contactNom, v.contactFonction, v.contactTel, v.contactEmail].filter(Boolean).join(', ') || '–')}</td></tr>
+      ${row('Bâtiment', [b.type, b.nbBatiments && b.nbBatiments + ' bâtiment(s)', b.nbLogements && b.nbLogements + ' logements', b.surface && b.surface + ' m²', b.niveaux && b.niveaux + ' niveaux', b.annee && 'construit en ' + b.annee].filter(Boolean).join(', '))}
+      ${row('Régime d\'eau', ch.regime && ch.regime + ' °C')}${row('Émetteurs', ch.emetteurs)}${row('Eau chaude sanitaire', ch.ecs)}${row('Besoin / déperditions', ch.besoin && ch.besoin + ' kW')}${row('Température de base', ch.tbase && ch.tbase + ' °C')}
+      ${row('Circulateurs, équilibrage', ch.pompes)}${row('Régulation', ch.regulation)}${row('Chaufferie', ch.local)}${row('Isolation', (x.isolation || {}).description)}
+    </tbody></table>
+    <table class="tbl" style="margin-top:12px"><thead><tr><th>Chaudière existante</th><th>Nombre</th><th>Puissance unitaire</th><th>Énergie</th><th>Année</th></tr></thead><tbody>
+      ${ch0.length ? ch0.map(c => `<tr><td>${esc([c.marque, c.modele].filter(Boolean).join(' ') || 'Chaudière')}${c.etat ? `<div class="small muted">${esc(c.etat)}</div>` : ''}</td><td>${esc(c.nb || '1')}</td><td>${c.puissance ? esc(String(c.puissance).replace('.', ',')) + ' kW' : '<span class="pill b">manquante</span>'}</td><td>${esc(c.energie || '–')}</td><td>${esc(c.annee || '–')}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">Aucune chaudière décrite</td></tr>'}
+    </tbody></table>
+    ${D.client && D.client.raison && e.raison && vtxNorm(D.client.raison) !== vtxNorm(e.raison) ? `<div class="alert warn small" style="margin-top:12px">Le rapport nomme « ${esc(e.raison)} » alors que le dossier est celui de « ${esc(D.client.raison)} ». Vérifiez que c'est le bon rapport (pour une copropriété, le rapport peut nommer un occupant ou le syndic).</div>` : ''}
+    ${(x.manquants || []).length ? `<div class="alert warn small" style="margin-top:12px"><b>À compléter :</b> ${esc(x.manquants.join(' ; '))}</div>` : ''}
+    <p class="small muted" style="margin-top:10px">Les champs du dossier déjà remplis ne sont pas écrasés${has ? ', sauf les chaudières si vous cochez la case' : ''}.</p>
+    <div class="row" style="margin-top:8px">${has && ch0.length ? `<label class="small"><input type="checkbox" id="vtxReplCh" checked> Remplacer les ${has} chaudière(s) du dossier</label>` : ''}
+    <span style="flex:1"></span><button class="btn s" id="vtxCancel">Annuler</button><button class="btn p" id="vtxApply">Remplir le dossier</button></div></div>`;
+};
+const _vtxApply_gen = vtxApply;
+vtxApply = async function (x, files, urls) {
+  if (vtxIsDestrat() || !(x.chauffage || x.batiment)) return _vtxApply_gen(x, files, urls);
+  const ch = x.chauffage || {}, b = x.batiment || {}, num = v => { const m = String(v || '').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? m[0] : ''; };
+  const xx = Object.assign({}, x, { cells: [] });
+  // chaufferie : reprise dans l'étude PAC (chaudières existantes, régime, besoin, température de base)
+  const p = D.pac = D.pac || {}; p.site = p.site || { tbase: '', regime: 55, besoin: '', chaudieres: [] }; p.site.chaudieres = p.site.chaudieres || [];
+  const ens = { gaz: 'gaz', fioul: 'fioul', charbon: 'charbon' };
+  const list = (Array.isArray(ch.chaudieres) ? ch.chaudieres : []).flatMap(c => Array.from({ length: Math.max(1, Math.min(20, parseInt(c.nb, 10) || 1)) }, () => ({ marque: String(c.marque || ''), ref: String(c.modele || ''), p: num(c.puissance), energie: ens[String(c.energie || '').toLowerCase()] || (c.energie ? 'autre' : 'gaz'), annee: num(c.annee) })));
+  if (list.length && (!p.site.chaudieres.length || ($('#vtxReplCh') && $('#vtxReplCh').checked))) { p.site.chaudieres = list; (p.variantes || []).forEach(v => { if (v.config === 'hyb_cons') v.conservees = list.map((_, i) => i); }); }
+  if (num(ch.regime) && (!p.site.regime || p.site.regime === 55)) p.site.regime = +num(ch.regime);
+  if (num(ch.besoin) && !p.site.besoin) p.site.besoin = num(ch.besoin);
+  if (num(ch.tbase) && !p.site.tbase) p.site.tbase = num(ch.tbase);
+  D.batiment_vt = { type: b.type || '', nbBatiments: b.nbBatiments || '', nbLogements: b.nbLogements || '', surface: b.surface || '', niveaux: b.niveaux || '', annee: b.annee || '', emetteurs: ch.emetteurs || '', ecs: ch.ecs || '', pompes: ch.pompes || '', regulation: ch.regulation || '', chaufferie: ch.local || '', isolation: (x.isolation || {}).description || '', observations: [b.observations, ch.observations].filter(Boolean).join(' ') };
+  return _vtxApply_gen(xx, files, urls);
 };
