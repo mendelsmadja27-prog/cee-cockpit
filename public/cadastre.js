@@ -9,10 +9,21 @@
   const origTab = tabClient;
   tabClient = function () { origTab(); try { inject(); } catch (e) { console.error(e); } };
 
-  function cad() { D.travaux.cad = D.travaux.cad || { sel: [], bats: [], parcelles: [] }; return D.travaux.cad; }
+  // la sélection cadastre appartient à une adresse : si l'adresse du site change (ou si elle venait du siège), on repart de zéro
+  function cad() {
+    const t = D.travaux, at = t.lat ? (+t.lat).toFixed(5) + '|' + (+t.lon).toFixed(5) : '';
+    let c = t.cad;
+    if (c && c.at !== at) {
+      const far = (c.bats || []).some(b => b.c && Math.hypot((b.c[0] - t.lon) * 111320 * Math.cos(t.lat * Math.PI / 180), (b.c[1] - t.lat) * 110574) > 250);
+      if (c.at || far || !(c.bats || []).length) c = null; else c.at = at;
+    }
+    if (!c) { c = t.cad = { sel: [], bats: [], parcelles: [], at }; CACHE.key = ''; }
+    return c;
+  }
 
   function inject() {
     const t = D.travaux; const two = document.querySelector('#tab .two'); if (!two) return;
+    if (t.lat) cad();
     const card = document.createElement('div'); card.className = 'card'; card.id = 'cadCard';
     card.innerHTML = `<div class="row"><h2 style="flex:1">Cadastre et bâtiments</h2>${t.lat ? `<button class="btn s" id="cadReload">Actualiser</button><a class="btn s" href="/map.html?d=${encodeURIComponent(D.id)}" target="_blank">Plan de situation (impression)</a>` : ''}</div>
       ${t.lat ? `<p class="sub">Vue aérienne IGN. Clique sur un bâtiment pour l'ajouter ou le retirer du dossier. <b style="color:#e11d48">Rouge</b> : bâtiments retenus · <b style="color:#ca8a04">jaune</b> : parcelles cadastrales correspondantes · blanc : autres bâtiments.</p>
