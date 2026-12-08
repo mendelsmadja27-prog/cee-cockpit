@@ -168,6 +168,10 @@ renderDossier = function (tab) {
     const tg = $('#mdTag'); if (tg) tg.remove();
     siteBar();
   }
+  // suppression : un devis/site ne supprime jamais la fiche client
+  const del = $('#delD');
+  if (del && !lvl1) { del.textContent = main ? 'Retirer ce site' : 'Supprimer ce dossier du site'; del.onclick = siteDelete; }
+  if (tab === 'fiche' && typeof isAdm === 'function' && isAdm() && !$('#cliDel')) $('#tab').insertAdjacentHTML('beforeend', `<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn s d" type="button" id="cliDel">Supprimer la fiche client et tous ses sites</button></div>`), $('#cliDel').onclick = clientDelete;
   // fil d'Ariane avec boutons de retour
   const back = $('#app a.back');
   if (back && !$('#crumbs')) {
@@ -266,4 +270,31 @@ async function siteCreate(o) {
   if (typeof secteurOfFiche === 'function' && nd.fiche) nd.secteur = secteurOfFiche(nd.fiche);
   try { await api('save', { body: nd }); MD_LIST = null; toast((o.from ? 'Devis créé sur ' : 'Site créé : ') + o.nom + ' (' + nd.ref + ')'); SITES_GROUP = null; location.hash = `#/d/${nd.id}/${o.from && nd.fiche ? 'devis' : 'client'}`; }
   catch (e) { toast(e.message); }
+}
+
+// ---------- Suppressions ----------
+async function siteDelete() {
+  const nom = siteNameOf(D), cli = D.client.raison || 'le client';
+  if (D.groupe) {
+    if (!confirm(`Supprimer le dossier ${D.ref}${D.fiche ? ' (' + D.fiche + ')' : ''} du site « ${nom} » ?\nLa fiche client ${cli} et ses autres sites ne sont pas touchés. Récupérable 30 jours dans la Corbeille.`)) return;
+    clearTimeout(saveT); saveT = null; const g = D.groupe;
+    try { await api('delete', { q: { id: D.id }, body: {} }); MD_LIST = null; SITES_GROUP = null; toast('Dossier mis à la corbeille'); D = null; location.hash = `#/d/${g}/sites`; } catch (e) { toast(e.message); }
+    return;
+  }
+  // site porté par le dossier principal : on le copie dans la corbeille puis on le retire de la fiche client
+  if (!confirm(`Retirer le site « ${nom} » (adresse, opération, devis, visite) de la fiche client ${cli} ?\nLa fiche client et ses autres sites sont conservés. Une copie du site va dans la Corbeille (récupérable 30 jours).`)) return;
+  clearTimeout(saveT); saveT = null;
+  try {
+    const copy = JSON.parse(JSON.stringify(D)); copy.id = rid(16); copy.groupe = D.id; copy.ref = D.ref + '-S'; copy.batiment = copy.batiment || nom;
+    await api('save', { body: copy }); await api('delete', { q: { id: copy.id }, body: {} });
+    ['ficheDetail', 'devis', 'pac', 'elec', 'prec', 'vt', 'kwhManuel', 'siteSiegeOk'].forEach(k => delete D[k]);
+    Object.assign(D, { travaux: {}, fiche: '', secteur: '', typeOp: '', typologie: '', batiment: '', cells: [], materiel: {}, contact: {} });
+    await api('save', { body: D }); MD_LIST = null; SITES_GROUP = null; toast('Site retiré de la fiche client (copie dans la Corbeille)'); location.hash = `#/d/${D.id}/sites`;
+  } catch (e) { toast(e.message); }
+}
+async function clientDelete() {
+  const g = (await sitesGroup()).filter(d => d.id !== D.id), cli = D.client.raison || D.ref;
+  if (!confirm(`Supprimer la fiche client « ${cli} » et ses ${g.length} dossier(s) de site ?\nTout part dans la Corbeille, récupérable 30 jours.`)) return;
+  clearTimeout(saveT); saveT = null;
+  try { for (const d of g) await api('delete', { q: { id: d.id }, body: {} }); await api('delete', { q: { id: D.id }, body: {} }); toast('Fiche client et sites mis à la corbeille'); D = null; MD_LIST = null; SITES_GROUP = null; location.hash = '#/'; } catch (e) { toast(e.message); }
 }
