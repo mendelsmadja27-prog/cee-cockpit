@@ -304,3 +304,39 @@ async function clientDelete() {
   clearTimeout(saveT); saveT = null;
   try { for (const d of g) await api('delete', { q: { id: d.id }, body: {} }); await api('delete', { q: { id: D.id }, body: {} }); toast('Fiche client et sites mis à la corbeille'); D = null; MD_LIST = null; SITES_GROUP = null; location.hash = '#/'; } catch (e) { toast(e.message); }
 }
+
+// ---------- Liste des dossiers : modifier / supprimer depuis la liste ----------
+if (typeof renderHome === 'function') {
+  const _homeSites = renderHome;
+  renderHome = async function () {
+    await _homeSites.apply(this, arguments);
+    try { homeActions(); } catch (e) { console.error(e); }
+  };
+}
+function homeActions() {
+  if (typeof isStaff === 'function' && !isStaff()) return;
+  $$('#rows tr[data-q]').forEach(tr => {
+    if (tr.querySelector('.hact')) return;
+    const id = ((tr.getAttribute('onclick') || '').match(/#\/d\/([^/]+)\//) || [])[1]; if (!id) return;
+    const d = (typeof LIST !== 'undefined' ? LIST : []).find(x => x.id === id); if (!d) return;
+    const mid = d.groupe || d.id;
+    const sub = tr.querySelector('td .small.muted'); if (sub && d.batiment) sub.insertAdjacentText('beforeend', ', ' + d.batiment);
+    const td = tr.lastElementChild;
+    td.insertAdjacentHTML('beforeend', `<span class="hact" style="display:inline-flex;gap:4px;margin-left:6px;white-space:nowrap">
+      <a class="btn s" href="#/d/${mid}/fiche" title="Modifier la fiche client">Modifier</a>
+      ${typeof isAdm === 'function' && isAdm() ? `<button class="btn s d" type="button" data-hdel="${esc(id)}" title="${d.groupe ? 'Supprimer ce dossier de site' : 'Supprimer ce dossier'}">Supprimer</button>` : ''}</span>`);
+  });
+  $$('[data-hdel]').forEach(b => b.onclick = async e => {
+    e.stopPropagation(); e.preventDefault();
+    const d = LIST.find(x => x.id === b.dataset.hdel); if (!d) return;
+    const subs = LIST.filter(x => x.groupe === d.id), cli = (d.client || {}).raison || d.ref;
+    const msg = d.groupe ? `Supprimer le dossier ${d.ref}${d.fiche ? ' (' + d.fiche + ')' : ''}${d.batiment ? ', site « ' + d.batiment + ' »' : ''} de ${cli} ?\nLa fiche client et ses autres sites ne sont pas touchés.`
+      : subs.length ? `Supprimer la fiche client « ${cli} » et ses ${subs.length} autre(s) dossier(s) de site ?` : `Supprimer le dossier ${d.ref} de « ${cli} » ?`;
+    if (!confirm(msg + '\nTout part dans la Corbeille, récupérable 30 jours.')) return;
+    try {
+      if (!d.groupe) for (const x of subs) await api('delete', { q: { id: x.id }, body: {} });
+      await api('delete', { q: { id: d.id }, body: {} });
+      toast('Mis à la corbeille'); MD_LIST = null; SITES_GROUP = null; renderHome();
+    } catch (err) { toast(err.message); }
+  });
+}
