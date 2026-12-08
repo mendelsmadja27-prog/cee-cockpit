@@ -14,7 +14,7 @@
   --font: Archivo, "Helvetica Neue", Arial, sans-serif;
 }
 
-@page { size: A4; margin: 14mm 14mm 16mm; }
+@page { size: A4; margin: 14mm 14mm 24mm; }
 html, body { overflow-x: clip; }
 body.hmdoc { margin: 0; background: var(--paper-2); color: var(--ink); font: 400 9.6pt/1.45 var(--font); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .hmdoc .sheet { max-width: 182mm; margin: 0 auto; padding: 14mm 14mm 22mm; background: var(--paper); box-sizing: content-box; }
@@ -68,7 +68,12 @@ body.hmdoc { margin: 0; background: var(--paper-2); color: var(--ink); font: 400
 .hmdoc .num td:not(:first-child), .hmdoc .num th:not(:first-child), .hmdoc td.r, .hmdoc th.r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hmdoc tr.tot td { font-weight: 700; background: var(--brand-soft); border-bottom: 0; }
 .hmdoc tr { break-inside: avoid; }
-.hmdoc .lines tr { break-inside: auto; }
+.hmdoc .lines tr { break-inside: avoid; }
+.hmdoc thead { display: table-header-group; }
+.hmdoc table { break-inside: auto; }
+.hmdoc .sum, .hmdoc .sigbox, .hmdoc .two, .hmdoc .parties { break-inside: avoid; }
+.hmdoc h1, .hmdoc h2, .hmdoc h3 { break-after: avoid; }
+.hmdoc p { orphans: 3; widows: 3; }
 .hmdoc .kv td:first-child { width: 38%; color: var(--muted); }
 .hmdoc .kv td:last-child { color: var(--ink); }
 

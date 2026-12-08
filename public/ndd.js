@@ -7,11 +7,16 @@ const nddNum = () => { const x = D.nddInterne || {}; return x.num || `NDD-${(S.e
 function hmDoc(title, inner, foot) {
   const E = S.entreprise || {}, o = location.origin;
   const q = t => '"' + String(t || '').replace(/["\\]/g, '').replace(/[\n\r]/g, ' ') + '"';
-  // pied de page de chaque page imprimée (zones de marge @page), avec la pagination
-  const page = `@page{@bottom-left{content:${q(`${E.nom || ''}, ${E.adresse || ''}, SIRET ${E.siret || ''}`)};font:7.5pt Archivo,Arial,sans-serif;color:var(--muted,gray);border-top:1pt solid var(--green,green);vertical-align:top;padding-top:2mm}@bottom-right{content:${q(foot)} "   page " counter(page) " sur " counter(pages);font:7.5pt Archivo,Arial,sans-serif;color:var(--muted,gray);border-top:1pt solid var(--green,green);vertical-align:top;padding-top:2mm}}`;
+  // pied de page de chaque page imprimée (zones de marge @page) : mentions de l'entreprise et pagination
+  const L1 = [E.nom, E.forme && E.capital ? `${E.forme} au capital de ${E.capital} €` : E.forme, E.adresse].filter(Boolean).join(', ');
+  const L2 = [E.siret && 'SIRET ' + E.siret, E.rcs && 'RCS ' + E.rcs, E.tva && 'TVA ' + E.tva, E.tel, E.email, E.web].filter(Boolean).join(', ');
+  const L3 = [E.rge && 'RGE ' + E.rge, E.decennale && 'Assurance décennale ' + E.decennale].filter(Boolean).join(', ');
+  const legal = [L1, L2, L3].filter(Boolean).join('\\A ');
+  const fstyle = 'font:7pt/1.35 Archivo,Arial,sans-serif;color:#5F6E84;border-top:1pt solid #8DBE3F;padding-top:2mm;vertical-align:top;white-space:pre-wrap';
+  const page = `@page{size:A4;margin:14mm 14mm 24mm;@bottom-left{content:"${legal.replace(/["\\]/g, m => m === '"' ? '' : m)}";${fstyle};width:150mm}@bottom-right{content:${q(foot)} "\\A page " counter(page) " sur " counter(pages);${fstyle};text-align:right}}`;
   return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="stylesheet" href="${o}/doc.css"><style>${page}</style></head>
   <body class="hmdoc"><button class="pb" type="button" onclick="print()">Imprimer ou enregistrer en PDF</button><main class="sheet">${inner}</main>
-  <footer class="foot"><span>${esc(E.nom || '')}, ${esc(E.adresse || '')}, SIRET ${esc(E.siret || '')}</span><span>${esc(foot || '')}</span></footer></body></html>`;
+  <footer class="foot"><span>${[L1, L2, L3].filter(Boolean).map(esc).join('<br>')}</span><span>${esc(foot || '')}</span></footer></body></html>`;
 }
 function hmTop(right) {
   const E = S.entreprise || {};
