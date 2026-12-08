@@ -223,6 +223,7 @@ export default async function handler(req, res) {
             const tx = (await r.text()).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/&nbsp;| /g, ' ').replace(/\s+/g, ' ');
             const g = re => { const m = tx.match(re); return m ? m[1].trim() : ''; };
             out.mo = g(/Maître d'Ouvrage (.+?) Gestionnaire/);
+            out.site = g(/Site Internet (https?:\/\/[^\s<"]+)/);
             out.communes = g(/Commune ?s? d'implantation : (.+?)(?: Voir| Plus| Les données| Source|$)/).slice(0, 400);
             out.prix = g(/Prix moyen de la chaleur ([\d.,\s]+ ?€ ?TTC\/MWh)/);
             out.livraisons = g(/Livraisons totales de chaleur ([\d.,\s]+ ?[GTM]Wh)/);

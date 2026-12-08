@@ -66,6 +66,7 @@ function resCard(d) {
       <p class="small">Gestionnaire (exploitant) : <b>${esc(R.gestionnaire || '–')}</b>${R.mo ? ` · maître d'ouvrage : <b>${esc(R.mo)}</b>` : ''}${R.longueur ? ` · ${esc(R.longueur)} de réseau` : ''}${R.livraisons ? ` · ${esc(R.livraisons)} livrés par an` : ''}.</p>
       ${R.communes ? `<p class="small muted">Communes desservies : ${esc(R.communes)}</p>` : ''}
       ${R.classe ? `<div class="alert ${R.pdp ? 'bad' : 'warn'} small">Réseau classé${R.pdp ? ' et adresse dans son périmètre de développement prioritaire : le raccordement peut être obligatoire pour un bâtiment neuf ou un remplacement d\'installation de chauffage de plus de 30 kW (dérogations possibles). À vérifier avant de proposer une PAC.' : ' : vérifiez si l\'adresse entre dans son périmètre de développement prioritaire.'}</div>` : ''}
+      ${rdcContact(d, R)}
       <div class="row"><a class="btn s" target="_blank" rel="noopener" href="https://france-chaleur-urbaine.beta.gouv.fr/reseaux/${encodeURIComponent(R.id)}">Fiche du réseau (contacts)</a><a class="btn s" target="_blank" rel="noopener" href="${fcuUrl(d.travaux)}">Voir le site sur la carte des réseaux</a></div>`;
   }
   const M = C.carte || {}, rl = M.reseaux || [];
@@ -120,3 +121,26 @@ function resMapDraw(d) {
       <div style="margin-top:4px"><span style="display:inline-block;width:16px;height:3px;background:#14532d;vertical-align:middle"></span> classé <span style="display:inline-block;width:16px;height:3px;background:#22c55e;vertical-align:middle;margin-left:6px"></span> non classé</div>`; return el; };
   leg.addTo(map);
 }
+
+// Contact de l'exploitant du réseau de chaleur : carnet par réseau (réutilisé pour tous les sites proches de ce réseau)
+function rdcContact(d, R) {
+  const key = R.id || R.nom, ct = ((S.rdcContacts || {})[key]) || {}, t = d.travaux || {}, c = d.client || {};
+  const objet = `Demande de raccordement au réseau ${R.nom || ''} : ${t.adresse || ''}`;
+  const corps = `Bonjour,\n\nNous étudions le chauffage du bâtiment situé ${t.adresse || ''}${c.raison ? ' (' + c.raison + ')' : ''}, à environ ${R.distance} m du réseau ${R.nom || ''}.\nPourriez-vous nous indiquer si un raccordement est envisageable, ainsi que les conditions (délais, coût de raccordement, tarif de la chaleur) ?\n\nCordialement,\n${(S.entreprise || {}).nom || ''}`;
+  const mail = ct.email ? `mailto:${encodeURIComponent(ct.email)}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(corps)}` : '';
+  return `<div class="alert info small" data-nogo="1" style="margin-top:8px"><b>Contact de l'exploitant${R.gestionnaire ? ' (' + esc(String(R.gestionnaire).replace(/\*+/g, '').trim()) + ')' : ''}</b> :
+    ${ct.nom || ct.tel || ct.email ? `${esc(ct.nom || '')} ${ct.tel ? `<a href="tel:${esc(ct.tel.replace(/\s/g, ''))}">${esc(ct.tel)}</a>` : ''} ${ct.email ? `<a href="mailto:${esc(ct.email)}">${esc(ct.email)}</a>` : ''}` : 'aucun contact enregistré pour ce réseau.'}
+    <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">
+      ${mail ? `<a class="btn s p" href="${mail}">Écrire à l'exploitant (message prérempli)</a>` : ''}
+      ${R.site ? `<a class="btn s" target="_blank" rel="noopener" href="${esc(R.site)}">Site du réseau</a>` : ''}
+      <a class="btn s" target="_blank" rel="noopener" href="https://france-chaleur-urbaine.beta.gouv.fr/" data-copyadr="${esc(t.adresse || '')}" title="Formulaire de France Chaleur Urbaine : testez l'adresse (copiée) puis « Laissez vos coordonnées », la demande est transmise au gestionnaire">Demande via France Chaleur Urbaine</a>
+      <button class="btn s" type="button" id="rdcCtEdit">${ct.nom || ct.email ? 'Modifier le contact' : 'Enregistrer le contact'}</button></div>
+    <div id="rdcCtForm" class="hide" style="margin-top:6px"><div class="grid g3"><label class="f">Nom / service<input id="rdcN" value="${esc(ct.nom || '')}"></label><label class="f">Téléphone<input id="rdcT" value="${esc(ct.tel || '')}"></label><label class="f">E-mail<input id="rdcE" value="${esc(ct.email || '')}"></label></div>
+      <button class="btn p s" type="button" id="rdcCtOk" data-rdckey="${esc(key)}">Enregistrer pour le réseau ${esc(R.nom || key)}</button></div></div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('#rdcCtEdit, #rdcCtOk'); if (!b) return;
+  if (b.id === 'rdcCtEdit') return $('#rdcCtForm').classList.toggle('hide');
+  S.rdcContacts = S.rdcContacts || {}; S.rdcContacts[b.dataset.rdckey] = { nom: $('#rdcN').value.trim(), tel: $('#rdcT').value.trim(), email: $('#rdcE').value.trim() };
+  dirtyS(); resPut(true); toast('Contact enregistré pour ce réseau : il sera proposé pour tous les sites voisins');
+});
