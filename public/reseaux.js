@@ -12,7 +12,8 @@ async function resLoad(force) {
   if (!force && RES_CACHE[k]) return;
   RES_CACHE[k] = { busy: 1 };
   const [p, r] = await Promise.all([lookup('postes', { lon: t.lon, lat: t.lat }).catch(e => ({ err: e.message })), lookup('rdc', { lon: t.lon, lat: t.lat }).catch(e => ({ err: e.message }))]);
-  RES_CACHE[k] = { postes: p, rdc: r };
+  RES_CACHE[k] = { postes: p, rdc: r, carte: { busy: 1 } };
+  lookup('rdcmap', { lon: t.lon, lat: t.lat }).then(m => { if (RES_CACHE[k]) RES_CACHE[k].carte = m; }).catch(e => { if (RES_CACHE[k]) RES_CACHE[k].carte = { err: e.message }; }).finally(() => { if (resKey(D && D.travaux) === k) { if (typeof qpvPut === 'function') qpvPut(true); resPut(true); } });
   if (r && !r.err) { t.rdc = { id: r.id, nom: r.nom, gestionnaire: r.gestionnaire, distance: r.distance, enr: r.enr, classe: r.classe, pdp: r.pdp, at: new Date().toISOString().slice(0, 10) }; dirtyD(); }
   if (p && p.postes && p.postes[0]) { t.grd = p.postes[0].grd; t.posteDist = p.postes[0].distance; dirtyD(); }
   resPut(true);
@@ -67,6 +68,11 @@ function resCard(d) {
       ${R.classe ? `<div class="alert ${R.pdp ? 'bad' : 'warn'} small">Réseau classé${R.pdp ? ' et adresse dans son périmètre de développement prioritaire : le raccordement peut être obligatoire pour un bâtiment neuf ou un remplacement d\'installation de chauffage de plus de 30 kW (dérogations possibles). À vérifier avant de proposer une PAC.' : ' : vérifiez si l\'adresse entre dans son périmètre de développement prioritaire.'}</div>` : ''}
       <div class="row"><a class="btn s" target="_blank" rel="noopener" href="https://france-chaleur-urbaine.beta.gouv.fr/reseaux/${encodeURIComponent(R.id)}">Fiche du réseau (contacts)</a><a class="btn s" target="_blank" rel="noopener" href="${fcuUrl(d.travaux)}">Voir le site sur la carte des réseaux</a></div>`;
   }
+  const M = C.carte || {}, rl = M.reseaux || [];
+  ch += M.busy ? '<p class="small muted" style="margin-top:8px">Chargement des tracés des réseaux de chaleur (10 km)…</p>'
+    : M.err ? `<p class="small muted">Tracés des réseaux indisponibles (${esc(M.err)}).</p>`
+    : rl.length ? `<h4 style="margin:12px 0 4px">Réseaux de chaleur à moins de 10 km</h4><div style="overflow-x:auto"><table class="tbl small"><thead><tr><th>Réseau</th><th class="r">Distance</th><th>Exploitant</th><th class="r">EnR&amp;R</th><th>Classé</th><th>Communes</th></tr></thead><tbody>${rl.map(x => `<tr><td>${x.id ? `<a target="_blank" rel="noopener" href="https://france-chaleur-urbaine.beta.gouv.fr/reseaux/${encodeURIComponent(x.id)}">${esc(x.nom || x.id)}</a>` : esc(x.nom || '–')}${x.sansTrace ? ' <span class="muted">(tracé non disponible, centre de la commune)</span>' : ''}</td><td class="r num">${x.distance < 1000 ? x.distance + ' m' : fnum(x.distance / 1000, 1) + ' km'}</td><td>${esc(x.gest || '–')}</td><td class="r num">${x.enr != null ? fnum(x.enr, 1) + ' %' : '–'}</td><td>${x.classe ? 'oui' : 'non'}</td><td class="small">${esc(String(x.communes || '').split(',').slice(0, 5).join(', '))}${String(x.communes || '').split(',').length > 5 ? '…' : ''}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="small muted">Aucun réseau de chaleur à moins de 10 km.</p>';
   return `<div class="card" id="resCard"><div class="row"><h2 style="flex:1">Réseaux électrique et de chaleur</h2><button class="btn s" type="button" id="resRe">Actualiser</button></div>${el}${ch}
     <p class="small muted" style="margin-top:8px">Sources : Agence ORE (postes HTA/BT, position et gestionnaire) et France Chaleur Urbaine (tracés, gestionnaires, taux EnR&amp;R de l'arrêté DPE). Données indicatives.</p></div>`;
 }
@@ -95,4 +101,22 @@ function resPut(replace) {
 const _dossierRes = renderDossier;
 renderDossier = function (tab) { _dossierRes(tab); if (D && tab === 'client') try { resPut(); } catch (e) { console.error(e); } };
 // la carte QPV est reconstruite à chaque actualisation : on y remet les postes
-if (typeof qpvBind === 'function') { const _qb = qpvBind; qpvBind = function (d) { _qb(d); const C = RES_CACHE[resKey(d.travaux)]; if (window.QPV_MAP && C && C.postes && C.postes.postes) C.postes.postes.slice(0, 4).forEach(p => L.circleMarker([p.lat, p.lon], { radius: 5, color: '#fff', weight: 1, fillColor: '#ea580c', fillOpacity: 1 }).bindTooltip(`Poste ${p.grd} à ${p.distance} m`).addTo(window.QPV_MAP)); }; }
+if (typeof qpvBind === 'function') { const _qb = qpvBind; qpvBind = function (d) { _qb(d); resMapDraw(d); }; }
+function resMapDraw(d) {
+  const map = window.QPV_MAP, C = RES_CACHE[resKey(d.travaux)], t = d.travaux || {}; if (!map || !C) return;
+  if (C.postes && C.postes.postes) C.postes.postes.slice(0, 4).forEach(p => L.circleMarker([p.lat, p.lon], { radius: 5, color: '#fff', weight: 1, fillColor: '#ea580c', fillOpacity: 1 }).bindTooltip(`Poste ${p.grd} à ${p.distance} m`).addTo(map));
+  const rl = (C.carte || {}).reseaux || []; if (!rl.length) return;
+  const grp = L.featureGroup().addTo(map);
+  rl.forEach((x, i) => (x.lines || []).forEach(l => {
+    const lab = `${x.nom || 'Réseau de chaleur'} : ${x.distance < 1000 ? x.distance + ' m' : fnum(x.distance / 1000, 1) + ' km'}${x.gest ? ', ' + x.gest : ''}`;
+    if (l.length === 1) L.circle([l[0][1], l[0][0]], { radius: 250, color: '#16a34a', weight: 2, dashArray: '4 4', fillOpacity: 0.08 }).bindTooltip(lab + ' (tracé non disponible)').addTo(grp);
+    else L.polyline(l.map(c => [c[1], c[0]]), { color: x.classe ? '#14532d' : '#22c55e', weight: i === 0 ? 4 : 3, opacity: 0.9 }).bindTooltip(lab).addTo(grp);
+  }));
+  const n = rl[0];
+  if (n && n.distance <= 3000 && t.lat) { try { map.fitBounds(L.latLngBounds([[t.lat, t.lon]]).extend(grp.getBounds().isValid() && n.distance < 1500 ? grp.getBounds() : [t.lat, t.lon]).pad(0.1), { maxZoom: 16 }); } catch (_) { } }
+  const leg = L.control({ position: 'topright' });
+  leg.onAdd = () => { const el = L.DomUtil.create('div'); el.style.cssText = 'background:#fff;padding:8px 10px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:12px;line-height:1.45;max-width:260px';
+    el.innerHTML = `<b>Réseau de chaleur le plus proche</b><br>${esc(n.nom || '–')}<br>à <b>${n.distance < 1000 ? n.distance + ' m' : fnum(n.distance / 1000, 1) + ' km'}</b>${n.gest ? ', ' + esc(n.gest) : ''}${n.enr != null ? '<br>EnR&amp;R : ' + fnum(n.enr, 1) + ' %' : ''}
+      <div style="margin-top:4px"><span style="display:inline-block;width:16px;height:3px;background:#14532d;vertical-align:middle"></span> classé <span style="display:inline-block;width:16px;height:3px;background:#22c55e;vertical-align:middle;margin-left:6px"></span> non classé</div>`; return el; };
+  leg.addTo(map);
+}

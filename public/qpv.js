@@ -90,7 +90,7 @@ function qpvCard(d) {
   return `<div class="card" id="qpvCard"><div class="row"><h2 style="flex:1">QPV et précarité</h2>${t.lat ? '<button class="btn s" type="button" id="qpvRe">Revérifier</button>' : ''}<a class="btn s" target="_blank" rel="noopener" href="${sig}" ${t.qpv && t.qpv.dans ? '' : `data-copyadr="${esc(t.adresse || '')}"`} title="${t.qpv && t.qpv.dans ? 'Fiche du quartier sur SIG Ville' : 'Vérification d\'adresse SIG Ville : l\'adresse du site est copiée, collez-la'}">${t.qpv && t.qpv.dans ? 'Fiche du QPV (SIG Ville)' : 'Vérifier sur SIG Ville'}</a></div>
     ${st}
     ${t.lat ? '<div id="qpvMap" style="height:260px;border-radius:8px;margin:8px 0"></div>' : ''}
-    ${t.lat ? '<p class="small muted" style="margin:0 0 6px">Point bleu : adresse des travaux. Zone violette : périmètre du QPV. Points orange : postes électriques de quartier.</p>' : ''}
+    ${t.lat ? '<p class="small muted" style="margin:0 0 6px">Point bleu : adresse des travaux. Zone violette : périmètre du QPV. Points orange : postes électriques de quartier. Traits verts : réseaux de chaleur.</p>' : ''}
     ${P.motif ? `<div class="alert ok small">${esc(P.motif)}</div>` : ''}${P.note ? `<p class="small muted">${esc(P.note)}</p>` : ''}
     ${precResid(d) ? `    <div class="grid g3">
       <label class="f">Ratio précarité du département ${esc(P.dep || '')}<input disabled value="${ratio}"></label>

@@ -84,6 +84,57 @@ async function qpvAt(lo, la) {
   return { dans: false, proche: best && best.d <= 400 ? Object.assign(out(best.q), { distance: Math.round(best.d) }) : null, total: all.length };
 }
 
+// --- Tracés des réseaux de chaleur (France Chaleur Urbaine, data.gouv.fr), Lambert 93 -> WGS84 ---
+const RDC_DS = 'https://www.data.gouv.fr/api/1/datasets/?q=' + encodeURIComponent('Tracés des réseaux de chaleur et de froid') + '&page_size=5';
+let RDC = null;
+function l93(x, y) {
+  const n = 0.7256077650, C = 11754255.426, Xs = 700000, Ys = 12655612.050, e = 0.0818191910428158, l0 = 3 * Math.PI / 180;
+  const dx = x - Xs, dy = y - Ys, R = Math.sqrt(dx * dx + dy * dy), g = Math.atan(dx / -dy), lon = l0 + g / n, li = -1 / n * Math.log(Math.abs(R / C));
+  let p = 2 * Math.atan(Math.exp(li)) - Math.PI / 2;
+  for (let i = 0; i < 8; i++) { const es = e * Math.sin(p); p = 2 * Math.atan(Math.pow((1 + es) / (1 - es), e / 2) * Math.exp(li)) - Math.PI / 2; }
+  return [Math.round(lon * 180 / Math.PI * 1e5) / 1e5, Math.round(p * 180 / Math.PI * 1e5) / 1e5];
+}
+async function zipRange(url) { // lit le répertoire central d'un zip distant (requêtes Range)
+  const h = await fetch(url, { method: 'HEAD' }); const len = +h.headers.get('content-length'); if (!len) throw new Error('taille inconnue');
+  const tail = Buffer.from(await (await fetch(url, { headers: { Range: `bytes=${Math.max(0, len - 65558)}-${len - 1}` } })).arrayBuffer());
+  let e = tail.length - 22; while (e >= 0 && tail.readUInt32LE(e) !== 0x06054b50) e--; if (e < 0) throw new Error('zip illisible');
+  const cdSize = tail.readUInt32LE(e + 12), cdOff = tail.readUInt32LE(e + 16), n = tail.readUInt16LE(e + 10);
+  const cd = Buffer.from(await (await fetch(url, { headers: { Range: `bytes=${cdOff}-${cdOff + cdSize - 1}` } })).arrayBuffer());
+  const out = {}; let o = 0;
+  for (let i = 0; i < n; i++) { const nl = cd.readUInt16LE(o + 28), el = cd.readUInt16LE(o + 30), cl = cd.readUInt16LE(o + 32); out[cd.toString('utf8', o + 46, o + 46 + nl)] = { meth: cd.readUInt16LE(o + 10), cs: cd.readUInt32LE(o + 20), lo: cd.readUInt32LE(o + 42) }; o += 46 + nl + el + cl; }
+  out.get = async name => { const f = out[name]; if (!f) throw new Error(name + ' absent'); const lh = Buffer.from(await (await fetch(url, { headers: { Range: `bytes=${f.lo}-${f.lo + 29}` } })).arrayBuffer()); const d = f.lo + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28); const raw = Buffer.from(await (await fetch(url, { headers: { Range: `bytes=${d}-${d + f.cs - 1}` } })).arrayBuffer()); return f.meth === 8 ? zlib.inflateRawSync(raw) : raw; };
+  return out;
+}
+async function rdcLoad() {
+  if (RDC) return RDC;
+  try { RDC = JSON.parse(fs.readFileSync('/tmp/rdc.json', 'utf8')); return RDC; } catch (_) { }
+  const ds = await j(RDC_DS); const d = (ds.data || []).find(x => /trac/i.test(x.title) && /chaleur urbaine/i.test((x.organization || {}).name || '')) || (ds.data || []).find(x => /trac/i.test(x.title));
+  const res = d && (d.resources || []).find(r => /\.zip$/i.test(r.url)); if (!res) throw new Error('jeu de données des réseaux introuvable');
+  const z = await zipRange(res.url);
+  const num = v => v === null || v === undefined || v === '' ? null : +String(v).replace(',', '.');
+  const prop = (p, k) => p[k] ?? p[k.toLowerCase()];
+  const conv = (f, pt) => {
+    const p = f.properties || {}, g = f.geometry || {};
+    let lines = []; if (g.type === 'LineString') lines = [g.coordinates]; else if (g.type === 'MultiLineString') lines = g.coordinates; else if (g.type === 'Point') lines = [[g.coordinates]];
+    lines = lines.map(l => { const o = []; let last = null; for (const c of l) { if (last && Math.hypot(c[0] - last[0], c[1] - last[1]) < 15) continue; o.push(l93(c[0], c[1])); last = c; } const e = l[l.length - 1]; if (l.length > 1 && last !== e) o.push(l93(e[0], e[1])); return o; }).filter(l => l.length);
+    let b = [180, 90, -180, -90]; for (const l of lines) for (const c of l) b = [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[0]), Math.max(b[3], c[1])];
+    return { id: prop(p, 'Identifiant reseau') || '', nom: p.nom_reseau || '', communes: p.communes || '', mo: p.MO || '', gest: p.Gestionnaire || '', classe: /oui|true|1/i.test(String(prop(p, 'reseaux classes') ?? '')), enr: num(prop(p, 'Taux EnR&R')), co2: num(prop(p, 'contenu CO2')), annee: p.annee_creation || '', longueur: num(p.longueur_reseau), pdl: num(p.nb_pdl), sansTrace: !!pt, b, lines };
+  };
+  const a = JSON.parse((await z.get('reseaux_de_chaleur.geojson')).toString('utf8')).features.map(f => conv(f, false));
+  let s = []; try { s = JSON.parse((await z.get('reseaux_de_chaleur_sans_traces.geojson')).toString('utf8')).features.map(f => conv(f, true)); } catch (_) { }
+  RDC = a.concat(s);
+  try { fs.writeFileSync('/tmp/rdc.json', JSON.stringify(RDC)); } catch (_) { }
+  return RDC;
+}
+async function rdcNear(lo, la, km) {
+  const all = await rdcLoad(), pt = [lo, la], m = km / 80;
+  const near = all.filter(r => lo >= r.b[0] - m && lo <= r.b[2] + m && la >= r.b[1] - m && la <= r.b[3] + m).map(r => {
+    let d = Infinity; for (const l of r.lines) { if (l.length === 1) d = Math.min(d, distM(pt, l[0])); for (let i = 1; i < l.length; i++) d = Math.min(d, segDist(pt, l[i - 1], l[i])); }
+    return Object.assign({}, r, { distance: Math.round(d) });
+  }).filter(r => r.distance <= km * 1000).sort((a, b) => a.distance - b.distance).slice(0, 6);
+  return near.map((r, i) => { const o = Object.assign({}, r); delete o.b; if (i > 2 || r.distance > 4000) o.lines = r.sansTrace ? r.lines : []; return o; });
+}
+
 export default async function handler(req, res) {
   const me = await auth(req); if (!me || me.role === 'apporteur') return send(res, 401, { error: 'Clé d\'accès invalide' });
   const { type, q, lon, lat, cle } = req.query;
@@ -156,6 +207,10 @@ export default async function handler(req, res) {
       const d = await j(u.toString());
       const out = (d.results || []).map(r => { let g = r.geometry; try { g = typeof g === 'string' ? JSON.parse(g) : g; } catch (_) { g = null; } const c = g && g.coordinates; return c ? { grd: r.nom_grd || '', nom: r.nom_poste || '', commune: r.commune || '', lon: c[0], lat: c[1], distance: Math.round(distM([lo, la], c)) } : null; }).filter(Boolean).sort((a, b) => a.distance - b.distance).slice(0, 6);
       return send(res, 200, { postes: out, total: d.total_count || 0, source: 'Agence ORE, postes de distribution publique HTA/BT' });
+    }
+    if (type === 'rdcmap') { // réseaux de chaleur à proximité avec leur tracé (10 km)
+      const lo = +lon, la = +lat; if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
+      return send(res, 200, { reseaux: await rdcNear(lo, la, 10), source: 'France Chaleur Urbaine, tracés des réseaux de chaleur (data.gouv.fr)' });
     }
     if (type === 'rdc') { // réseau de chaleur le plus proche (France Chaleur Urbaine) et sa fiche
       const lo = +lon, la = +lat; if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
