@@ -315,12 +315,13 @@ if (typeof renderHome === 'function') {
 }
 function homeActions() {
   if (typeof isStaff === 'function' && !isStaff()) return;
+  homeTree();
   $$('#rows tr[data-q]').forEach(tr => {
     if (tr.querySelector('.hact')) return;
     const id = ((tr.getAttribute('onclick') || '').match(/#\/d\/([^/]+)\//) || [])[1]; if (!id) return;
     const d = (typeof LIST !== 'undefined' ? LIST : []).find(x => x.id === id); if (!d) return;
     const mid = d.groupe || d.id;
-    const sub = tr.querySelector('td .small.muted'); if (sub && d.batiment) sub.insertAdjacentText('beforeend', ', ' + d.batiment);
+    const sub = tr.querySelector('td .small.muted'); if (sub && d.batiment && !tr.classList.contains('site-row')) sub.insertAdjacentText('beforeend', ', ' + d.batiment);
     const td = tr.lastElementChild;
     td.insertAdjacentHTML('beforeend', `<span class="hact" style="display:inline-flex;gap:4px;margin-left:6px;white-space:nowrap">
       <a class="btn s" href="#/d/${mid}/fiche" title="Modifier la fiche client">Modifier</a>
@@ -340,3 +341,36 @@ function homeActions() {
     } catch (err) { toast(err.message); }
   });
 }
+
+// Chaque fiche client est suivie de ses sites et dossiers, en lignes décalées
+function homeTree() {
+  const rows = $$('#rows tr[data-q]'), idOf = tr => ((tr.getAttribute('onclick') || '').match(/#\/d\/([^/]+)\//) || [])[1];
+  const byId = {}; rows.forEach(tr => { const id = idOf(tr); if (id) byId[id] = tr; });
+  const L = typeof LIST !== 'undefined' ? LIST : [];
+  const mains = L.filter(d => !d.groupe && byId[d.id]);
+  mains.forEach(m => {
+    const subs = L.filter(d => d.groupe === m.id && byId[d.id]).sort((a, b) => siteNameOf(a).localeCompare(siteNameOf(b)) || String(a.ref).localeCompare(String(b.ref)));
+    const mtr = byId[m.id]; if (!subs.length && ownSite(m)) return;
+    mtr.classList.add('cli-row');
+    if (!ownSite(m)) {
+      const f = mtr.children[1]; if (f) f.innerHTML = `<span class="pill i">Fiche client</span><div class="small muted">${subs.length} dossier${subs.length > 1 ? 's' : ''} de site</div>`;
+      mtr.setAttribute('onclick', `location.hash='#/d/${m.id}/sites'`);
+      [2, 3, 4, 5, 6].forEach(i => { const c = mtr.children[i]; if (c) c.innerHTML = i === 2 ? '<span class="small muted">voir les sites</span>' : ''; });
+      const b = mtr.querySelector('td:first-child .pill'); if (b) b.remove();
+    }
+    let after = mtr;
+    subs.forEach(d => {
+      const tr = byId[d.id]; tr.classList.add('site-row');
+      const c0 = tr.children[0];
+      if (c0 && !c0.querySelector('.site-lab')) c0.innerHTML = `<div class="site-lab"><span class="muted">↳</span> <a class="rowlink" href="#/d/${d.id}/client"><b>${esc(siteNameOf(d))}</b></a></div><div class="small muted">${esc(d.ref || '')}${d.travaux && d.travaux.ville ? ', ' + esc(d.travaux.ville) : ''}</div>`;
+      after.insertAdjacentElement('afterend', tr); after = tr;
+    });
+  });
+  // groupes de phase vidés par le regroupement
+  $$('#rows tr.grp').forEach(g => { const n = g.nextElementSibling; if (!n || n.classList.contains('grp')) g.remove(); });
+}
+document.head.insertAdjacentHTML('beforeend', `<style>
+#rows tr.site-row td:first-child{padding-left:34px}
+#rows tr.site-row td{background:var(--color-surface-2,#f8fafc);font-size:.95em}
+#rows tr.cli-row td{border-top:2px solid var(--color-line,#e2e8f0)}
+</style>`);
