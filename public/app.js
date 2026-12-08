@@ -281,7 +281,6 @@ function tabClient() {
   sugBox('#qEnt', '#sEnt', async q => (await lookup('entreprise', { q })).map(e => ({ label: `<b>${esc(e.nom)}</b> · ${esc(e.siren)}<div class="small muted">${esc(e.siege.adresse)} · NAF ${esc(e.naf)}${e.etat === 'F' ? ' · <b>fermée</b>' : ''}</div>`, v: e })), e => {
     Object.assign(D.client, { raison: e.nom, siren: e.siren, siret: e.siege.siret, naf: e.naf, nature: e.nature, dateCreation: e.dateCreation, effectif: e.effectif, tva: e.tva, siege: e.siege.adresse, dirigeant: (e.dirigeants[0] || {}).nom || '', dirigeantQualite: (e.dirigeants[0] || {}).qualite || '' });
     if (!D.signataire.nom && e.dirigeants[0]) { D.signataire.nom = e.dirigeants[0].nom; D.signataire.fonction = e.dirigeants[0].qualite; }
-    if (!D.fiche) D.fiche = CEE.ficheFromNAF(e.naf);
     if (!D.travaux.adresse && e.siege.adresse) { D.travaux.siretEtab = e.etab.siret; applyAddressText(e.etab.adresse || e.siege.adresse); }
     dirtyD(); rerender(); toast('Entreprise importée');
   });

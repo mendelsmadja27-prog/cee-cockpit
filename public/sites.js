@@ -5,7 +5,8 @@
    Les données de l'entreprise se saisissent sur la fiche client et sont recopiées dans chaque dossier de travaux. */
 const SITE_CARDS = /^(Adresse des travaux|Opération|Contact sur site et signataire|Cadastre et bâtiments|QPV et précarité|Formulaires)/;
 const isMainD = d => !!d && !d.groupe;
-const ownSite = d => !!(d && (d.fiche || (d.travaux || {}).adresse || d.devis || (d.cells || []).length || d.secteur));
+// un dossier principal n'a un site propre que s'il a une adresse de travaux, un devis ou des cellules (une fiche seule ne suffit pas)
+const ownSite = d => !!(d && ((d.travaux || {}).adresse || (d.devis && (d.devis.lines || []).length) || (d.cells || []).length));
 const mainIdOf = d => (d && (d.groupe || d.id)) || '';
 let SITES_SYNC = '';
 
