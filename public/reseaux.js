@@ -57,7 +57,7 @@ function resCard(d) {
   let ch = `<h3 style="margin-top:14px">Réseau de chaleur</h3>`;
   if (C.busy) ch += '<p class="small muted">Recherche du réseau de chaleur…</p>';
   else if (R.err) ch += `<div class="alert warn small">France Chaleur Urbaine indisponible (${esc(R.err)}).</div>`;
-  else if (!R.id) ch += '<div class="alert info small">Aucun réseau de chaleur référencé à proximité.</div>';
+  else if (!R.id) ch += `<div class="alert info small">Aucun réseau de chaleur référencé à proximité. <a target="_blank" rel="noopener" href="${fcuUrl(d.travaux)}">Voir la carte autour du site</a></div>`;
   else {
     const dist = R.distance, lab = dist == null ? '' : dist < 1000 ? dist + ' m' : fnum(dist / 1000, 1) + ' km';
     ch += `<div class="alert ${dist != null && dist <= 100 ? 'ok' : dist <= 2000 ? 'warn' : 'info'} small">Réseau le plus proche : <b>${esc(R.nom)}</b> (${esc(R.id)}), à <b>${lab}</b> de l'adresse${R.eligible ? ', adresse raccordable selon France Chaleur Urbaine' : ''}${R.futur ? ' (réseau en construction)' : ''}.</div>
@@ -65,7 +65,7 @@ function resCard(d) {
       <p class="small">Gestionnaire (exploitant) : <b>${esc(R.gestionnaire || '–')}</b>${R.mo ? ` · maître d'ouvrage : <b>${esc(R.mo)}</b>` : ''}${R.longueur ? ` · ${esc(R.longueur)} de réseau` : ''}${R.livraisons ? ` · ${esc(R.livraisons)} livrés par an` : ''}.</p>
       ${R.communes ? `<p class="small muted">Communes desservies : ${esc(R.communes)}</p>` : ''}
       ${R.classe ? `<div class="alert ${R.pdp ? 'bad' : 'warn'} small">Réseau classé${R.pdp ? ' et adresse dans son périmètre de développement prioritaire : le raccordement peut être obligatoire pour un bâtiment neuf ou un remplacement d\'installation de chauffage de plus de 30 kW (dérogations possibles). À vérifier avant de proposer une PAC.' : ' : vérifiez si l\'adresse entre dans son périmètre de développement prioritaire.'}</div>` : ''}
-      <div class="row"><a class="btn s" target="_blank" rel="noopener" href="https://france-chaleur-urbaine.beta.gouv.fr/reseaux/${encodeURIComponent(R.id)}">Fiche du réseau (contacts)</a><a class="btn s" target="_blank" rel="noopener" href="https://france-chaleur-urbaine.beta.gouv.fr/">Demande de mise en relation</a></div>`;
+      <div class="row"><a class="btn s" target="_blank" rel="noopener" href="https://france-chaleur-urbaine.beta.gouv.fr/reseaux/${encodeURIComponent(R.id)}">Fiche du réseau (contacts)</a><a class="btn s" target="_blank" rel="noopener" href="${fcuUrl(d.travaux)}">Voir le site sur la carte des réseaux</a></div>`;
   }
   return `<div class="card" id="resCard"><div class="row"><h2 style="flex:1">Réseaux électrique et de chaleur</h2><button class="btn s" type="button" id="resRe">Actualiser</button></div>${el}${ch}
     <p class="small muted" style="margin-top:8px">Sources : Agence ORE (postes HTA/BT, position et gestionnaire) et France Chaleur Urbaine (tracés, gestionnaires, taux EnR&amp;R de l'arrêté DPE). Données indicatives.</p></div>`;

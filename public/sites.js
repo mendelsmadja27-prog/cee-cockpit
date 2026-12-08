@@ -25,7 +25,8 @@ function sitesLinks(d) {
     b.push(`<a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${t.lat},${t.lon}">Street View</a>`);
     b.push(`<a class="btn s" target="_blank" rel="noopener" href="https://www.geoportail.gouv.fr/carte?c=${t.lon},${t.lat}&z=19&l0=ORTHOIMAGERY.ORTHOPHOTOS::GEOPORTAIL:OGC:WMTS(1)&permalink=yes">Géoportail</a>`);
   }
-  if (t.adresse) b.push(`<a class="btn s" target="_blank" rel="noopener" href="https://sig.ville.gouv.fr/">SIG Ville (QPV)</a>`);
+  if (t.adresse) b.push(`<a class="btn s" target="_blank" rel="noopener" href="${sigUrl(t)}" ${t.qpv && t.qpv.dans ? '' : `data-copyadr="${esc(t.adresse)}"`}>${t.qpv && t.qpv.dans ? 'Fiche du QPV (SIG Ville)' : 'SIG Ville (QPV)'}</a>`);
+  if (t.lat) b.push(`<a class="btn s" target="_blank" rel="noopener" href="${fcuUrl(t)}">Carte des réseaux de chaleur</a>`);
   if (c.siren) {
     b.push(`<a class="btn s" target="_blank" rel="noopener" href="https://www.pappers.fr/entreprise/${esc(c.siren)}">Pappers</a>`);
     b.push(`<a class="btn s" target="_blank" rel="noopener" href="https://annuaire-entreprises.data.gouv.fr/entreprise/${esc(c.siren)}">Annuaire des entreprises</a>`);

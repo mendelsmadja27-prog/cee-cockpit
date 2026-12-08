@@ -7,6 +7,11 @@ const PREC_DEP = { '01': 88, '02': 91, '03': 93, '04': 92, '05': 88, '06': 80, '
 const PREC_SRC = 'Arrêté du 29 décembre 2014, art. 3-1 et annexe I bis (version en vigueur depuis le 16/11/2026)';
 const precDepPct = dep => { dep = String(dep || '').toUpperCase(); if (/^97/.test(dep)) return 94; return PREC_DEP[dep] ?? null; };
 const QPV_POLY = {};
+// Liens externes pré-remplis avec l'adresse du site
+function sigUrl(t) { t = t || {}; const q = t.qpv; if (q && q.dans && q.code) return `https://sig.ville.gouv.fr/territoire/${q.code}`; return 'https://sig.ville.gouv.fr/page/174/oappartenance-d-une-adresse-a-un-quartier-prioritaire-de-la-politique-de-la-ville'; }
+function fcuUrl(t) { t = t || {}; return t.lat ? `https://france-chaleur-urbaine.beta.gouv.fr/carte?coord=${(+t.lon).toFixed(6)},${(+t.lat).toFixed(6)}&zoom=17` : 'https://france-chaleur-urbaine.beta.gouv.fr/carte'; }
+// SIG Ville et France Chaleur Urbaine n'acceptent pas l'adresse dans le lien : on la copie pour la coller dans leur recherche
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[data-copyadr]'); if (!a) return; const v = a.dataset.copyadr; if (v && navigator.clipboard) navigator.clipboard.writeText(v).then(() => toast('Adresse du site copiée : collez-la dans la recherche (Cmd+V)')).catch(() => { }); });
 
 function precBenef(d) {
   const c = d.client || {}, tb = c.typeBenef || '', ty = d.typologie || '';
@@ -73,7 +78,7 @@ async function qpvCheck(force) {
 
 function qpvCard(d) {
   const t = d.travaux || {}, q = t.qpv, P = precOf(d), F = comp(d).fin, pr = F.prec, del = findDel(d.delegataire);
-  const sig = t.adresse ? `https://sig.ville.gouv.fr/recherche-adresses-qp-polville-v2019?adresse=${encodeURIComponent(t.adresse)}` : 'https://sig.ville.gouv.fr/';
+  const sig = sigUrl(t);
   let st;
   if (!t.lat) st = `<div class="alert info small">Renseignez l'adresse des travaux : le CRM vérifie alors tout seul si le bâtiment est en QPV.</div>`;
   else if (!q) st = `<div class="alert info small">${t.qpvErr ? 'Vérification QPV impossible pour le moment (' + esc(t.qpvErr) + ').' : 'Vérification QPV en cours…'}</div>`;
@@ -82,7 +87,7 @@ function qpvCard(d) {
   const man = (d.prec || {}).mode === 'manuel';
   const ratio = P.pct != null ? `${P.pct} %` : 'inconnu';
   const pPrDel = del.prixMWhPrec;
-  return `<div class="card" id="qpvCard"><div class="row"><h2 style="flex:1">QPV et précarité</h2>${t.lat ? '<button class="btn s" type="button" id="qpvRe">Revérifier</button>' : ''}<a class="btn s" target="_blank" rel="noopener" href="${sig}">SIG Ville</a></div>
+  return `<div class="card" id="qpvCard"><div class="row"><h2 style="flex:1">QPV et précarité</h2>${t.lat ? '<button class="btn s" type="button" id="qpvRe">Revérifier</button>' : ''}<a class="btn s" target="_blank" rel="noopener" href="${sig}" ${t.qpv && t.qpv.dans ? '' : `data-copyadr="${esc(t.adresse || '')}"`} title="${t.qpv && t.qpv.dans ? 'Fiche du quartier sur SIG Ville' : 'Vérification d\'adresse SIG Ville : l\'adresse du site est copiée, collez-la'}">${t.qpv && t.qpv.dans ? 'Fiche du QPV (SIG Ville)' : 'Vérifier sur SIG Ville'}</a></div>
     ${st}
     ${t.lat ? '<div id="qpvMap" style="height:260px;border-radius:8px;margin:8px 0"></div>' : ''}
     ${t.lat ? '<p class="small muted" style="margin:0 0 6px">Point bleu : adresse des travaux. Zone violette : périmètre du QPV. Points orange : postes électriques de quartier.</p>' : ''}
