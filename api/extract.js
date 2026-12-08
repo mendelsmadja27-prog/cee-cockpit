@@ -54,7 +54,8 @@ export default async function handler(req, res) {
   const me = await auth(req);
   if (!me || !['admin', 'commercial'].includes(me.role)) return send(res, 401, { error: 'Accès refusé' });
   const token = process.env.AI_GATEWAY_API_KEY || req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN;
-  if (!token) return send(res, 500, { error: 'Lecture automatique non configurée (clé AI Gateway absente)' });
+  const akey = process.env.ANTHROPIC_API_KEY;
+  if (!token && !akey) return send(res, 500, { error: 'Lecture automatique non configurée (aucune clé IA)' });
   if (req.method !== 'POST') return send(res, 405, { error: 'POST' });
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const text = String(body.text || '').slice(0, 120000);
@@ -64,6 +65,20 @@ export default async function handler(req, res) {
   const content = [{ type: 'text', text: `Rapport de visite technique « ${String(body.name || 'document').slice(0, 120)} ».` + (text.trim() ? `\n\nTexte extrait du document :\n${text}` : '\n\nLe document n\'a pas de texte : lis les images des pages.') + (images.length ? `\n\nCi-dessous ${images.length} image(s) des pages ou photos du rapport, pour les tableaux, plaques signalétiques et valeurs manuscrites.` : '') }];
   images.forEach(u => content.push({ type: 'image_url', image_url: { url: u } }));
 
+  // clé Anthropic directe (variable ANTHROPIC_API_KEY) : prioritaire sur AI Gateway
+  if (akey) {
+    try {
+      const blocks = content.map(c => c.type === 'text' ? { type: 'text', text: c.text } : (() => { const m = c.image_url.url.match(/^data:(image\/[a-z]+);base64,(.*)$/); return m ? { type: 'image', source: { type: 'base64', media_type: m[1].replace('jpg', 'jpeg'), data: m[2] } } : null; })()).filter(Boolean);
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'x-api-key': akey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: process.env.VT_ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 8000, temperature: 0, system: SYSTEM, messages: [{ role: 'user', content: blocks }] })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) return send(res, 502, { error: 'Lecture IA indisponible (Anthropic) : ' + ((d.error && (d.error.message || d.error.type)) || r.status) });
+      return send(res, 200, { ok: true, data: extractJSON((d.content || []).filter(b => b.type === 'text').map(b => b.text).join('')), model: 'anthropic' });
+    } catch (e) { return send(res, 500, { error: String(e && e.message || e) }); }
+  }
   try {
     const r = await fetch(GATEWAY, {
       method: 'POST',
@@ -71,7 +86,11 @@ export default async function handler(req, res) {
       body: JSON.stringify({ model: MODEL, max_tokens: 8000, temperature: 0, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content }] })
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) return send(res, 502, { error: 'Lecture IA indisponible : ' + ((d.error && (d.error.message || d.error)) || r.status) });
+    if (!r.ok) {
+      const msg = String((d.error && (d.error.message || d.error)) || r.status);
+      if (/credit card/i.test(msg)) return send(res, 402, { error: 'Lecture IA non activée : Vercel AI Gateway demande une carte bancaire sur le compte Vercel (crédit gratuit mensuel ensuite). Ajoutez-la dans Vercel, AI Gateway, ou renseignez une clé Anthropic (variable ANTHROPIC_API_KEY). Le rapport peut aussi être saisi à la main.' });
+      return send(res, 502, { error: 'Lecture IA indisponible : ' + msg });
+    }
     const out = extractJSON(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content);
     return send(res, 200, { ok: true, data: out, model: MODEL });
   } catch (e) {
