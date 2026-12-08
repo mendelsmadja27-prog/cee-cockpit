@@ -228,7 +228,7 @@ function siteForm(pref) {
   const anc = $('#sitesCard'), html = `<div class="card" id="siteForm"><h2>${p.from ? 'Nouveau devis sur ' + esc(p.nom || 'ce site') : 'Nouveau site'}</h2>
     <p class="sub">Chaque site a son propre dossier : adresse, carte, BDNB, QPV, opération, devis, visite technique, fil d'actualités et documents. L'opération peut se choisir plus tard.</p>
     <div class="grid g3"><label class="f">Nom du site<input id="sfNom" value="${esc(p.nom || '')}" placeholder="ex. Entrepôt de Lille, Résidence Les Lilas"></label>
-      <label class="f wide">Adresse du site<div class="sug"><input id="sfAdr" value="${esc(p.adresse || '')}" placeholder="Numéro, rue, ville" autocomplete="off"><div class="list hide" id="sfSug"></div></div></label></div>
+      <label class="f wide">Adresse du site<div class="sug"><input id="sfAdr" value="${esc(p.adresse || '')}" placeholder="Numéro, rue, ville" autocomplete="off"><div class="list hide" id="sfSug"></div></div>${(D.client || {}).siege ? `<button class="btn s" type="button" id="sfSiege" style="margin-top:6px">Utiliser l'adresse du siège : ${esc(D.client.siege)}</button>` : ''}</label></div>
     <div class="grid g3"><label class="f">Type d'opérations CEE<select id="sfType"><option value="">À choisir plus tard</option>${(typeof TYPES_OP !== 'undefined' ? TYPES_OP : []).map(x => `<option value="${esc(x[0])}">${esc(x[1])}</option>`).join('')}</select></label>
       <label class="f">Fiche CEE<select id="sfFiche"><option value="">À choisir plus tard</option></select></label>
       <label class="f">Délégataire<select id="sfDel">${['', ...S.delegataires.map(x => x.nom)].map(x => `<option ${x === D.delegataire ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label></div>
@@ -236,11 +236,16 @@ function siteForm(pref) {
   if (anc) anc.insertAdjacentHTML('afterend', html); else $('#tab').insertAdjacentHTML('afterbegin', html);
   let pick = p.travaux || null;
   sugBox('#sfAdr', '#sfSug', async q => (await lookup('adresse', { q })).map(a => ({ label: `${esc(a.label)}<div class="small muted">${esc(a.context || '')}</div>`, v: a })), a => { pick = a; $('#sfAdr').value = a.label; });
-  $('#sfAdr').addEventListener('input', () => { pick = null; });
+  $('#sfAdr').addEventListener('input', () => { pick = null; atSiege = false; });
+  let atSiege = false; const sg = $('#sfSiege');
+  if (sg) sg.onclick = async () => {
+    const q = D.client.siege; $('#sfAdr').value = q; atSiege = true; if (!$('#sfNom').value.trim()) $('#sfNom').value = 'Siège';
+    try { const a = (await lookup('adresse', { q }))[0]; if (a) { pick = a; $('#sfAdr').value = a.label; } } catch (_) { }
+  };
   const ty = $('#sfType'), fi = $('#sfFiche');
   ty.onchange = () => { fi.innerHTML = '<option value="">À choisir plus tard</option>' + (ty.value && typeof opFicheOptions === 'function' ? opFicheOptions(ty.value, '', '') : ''); };
   $('#sfNo').onclick = () => $('#siteForm').remove();
-  $('#sfGo').onclick = () => siteCreate({ nom: $('#sfNom').value.trim(), adresse: $('#sfAdr').value.trim(), pick, typeOp: ty.value, fiche: fi.value, del: $('#sfDel').value, from: p.from });
+  $('#sfGo').onclick = () => siteCreate({ nom: $('#sfNom').value.trim(), adresse: $('#sfAdr').value.trim(), pick, siege: atSiege, typeOp: ty.value, fiche: fi.value, del: $('#sfDel').value, from: p.from });
   $('#siteForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#sfNom').focus();
 }
 
@@ -267,6 +272,7 @@ async function siteCreate(o) {
     fin: { primeRate: (D.fin || {}).primeRate ?? 20, costs: [], secs: [], ppPct: '', retMode: 'none', prixMWh: del.prixMWh ?? '', plancherPct: del.plancherPct ?? 50 },
     suivi: { steps: { qualif: { date: today() } }, prevals: [], cofrac: [] }, docs: {}, decl: { ndd: {}, devis: {} }, delegataire: o.del || '', be: D.be || ''
   };
+  if (o.siege) nd.siteSiegeOk = true;
   if (typeof secteurOfFiche === 'function' && nd.fiche) nd.secteur = secteurOfFiche(nd.fiche);
   try { await api('save', { body: nd }); MD_LIST = null; toast((o.from ? 'Devis créé sur ' : 'Site créé : ') + o.nom + ' (' + nd.ref + ')'); SITES_GROUP = null; location.hash = `#/d/${nd.id}/${o.from && nd.fiche ? 'devis' : 'client'}`; }
   catch (e) { toast(e.message); }
