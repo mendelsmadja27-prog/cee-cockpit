@@ -78,6 +78,33 @@ function tabFiche() {
     <p class="small muted">Le contact sur place et le signataire se renseignent dans chaque site. Liens : ${sitesLinks({ client: cl, travaux: {} }) || 'renseignez le SIREN'}</p></div>`;
   if (ent) ent.insertAdjacentHTML('afterend', h); else $('#tab').insertAdjacentHTML('afterbegin', h);
   $$('[data-cc]').forEach(el => el.oninput = () => { D.client[el.dataset.cc] = el.value; dirtyD(); });
+  siegeCard();
+}
+
+// Siège social : vue aérienne sur la fiche client uniquement (les sites ont leur propre adresse de travaux)
+async function siegeCard() {
+  const c = D.client || {}; if (!c.siege) return;
+  const anchor = $('#cliContact'); if (!anchor || $('#siegeCard')) return;
+  anchor.insertAdjacentHTML('afterend', `<div class="card" id="siegeCard"><div class="row"><h2 style="flex:1">Siège social</h2></div><p class="sub" style="margin:0 0 8px">${esc(c.siege)}</p><div id="siegeMap" style="height:300px;border-radius:8px"></div><div class="row" id="siegeLinks" style="margin-top:8px"></div>
+    <p class="small muted" style="margin-top:6px">Adresse administrative de l'entreprise. Les travaux, la carte cadastre, le QPV et les réseaux se gèrent dans chaque site.</p></div>`);
+  let g = c.siegeGeo;
+  if (!g || g.for !== c.siege) {
+    try { const a = (await lookup('adresse', { q: c.siege }))[0]; if (!a) { $('#siegeMap').outerHTML = '<div class="alert info small">Adresse du siège introuvable dans la Base Adresse Nationale.</div>'; return; } g = c.siegeGeo = { lat: a.lat, lon: a.lon, for: c.siege }; dirtyD(); }
+    catch (e) { const m = $('#siegeMap'); if (m) m.outerHTML = `<div class="alert info small">Carte du siège indisponible (${esc(e.message)}).</div>`; return; }
+  }
+  const m = $('#siegeMap'); if (!m || !window.L) return;
+  const map = L.map(m, { scrollWheelZoom: false, attributionControl: true });
+  L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxZoom: 20, maxNativeZoom: 19, attribution: '© IGN – Géoplateforme' }).addTo(map);
+  L.marker([g.lat, g.lon]).bindTooltip('Siège social').addTo(map); map.setView([g.lat, g.lon], 18);
+  $('#siegeLinks').innerHTML = `<a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lon}">Google Maps</a><a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${g.lat},${g.lon}">Street View</a>`;
+}
+
+// Site dont l'adresse est celle du siège (souvent remplie automatiquement à l'import de l'entreprise)
+const sameAdr = (a, b) => { const x = normK(a), y = normK(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
+function siegeWarn() {
+  const t = D.travaux || {}, c = D.client || {}; if (!t.adresse || !c.siege || !sameAdr(t.adresse, c.siege) || (D.siteSiegeOk)) return '';
+  return `<div class="alert warn small" data-nogo="1" id="siegeWarn" style="margin-top:8px">L'adresse de ce site est celle du siège social de l'entreprise. Si les travaux ont lieu ailleurs, videz-la puis saisissez l'adresse du site : la carte, le cadastre, le QPV et les réseaux suivront.
+    <div class="row" style="margin-top:6px"><button class="btn s p" type="button" id="siegeClr">Vider l'adresse du site</button><button class="btn s" type="button" id="siegeKeep">Les travaux ont bien lieu au siège</button></div></div>`;
 }
 
 // ---------- Onglet Site & travaux d'un dossier ----------
@@ -87,7 +114,12 @@ function tabSite() {
   const t = D.travaux || {};
   tab.insertAdjacentHTML('afterbegin', `<div class="card" id="siteHead"><div class="row"><div style="flex:1"><label class="f" style="max-width:420px">Nom du site<input id="siteNom" value="${esc(D.batiment || '')}" placeholder="${esc(D.groupe ? 'ex. Entrepôt de Lille, Bâtiment B' : 'Site principal')}"></label>
     <p class="sub" style="margin:0">${t.adresse ? esc(t.adresse) : 'Saisissez l\'adresse du site ci-dessous : carte, QPV, BDNB, réseau électrique et réseau de chaleur se mettent à jour tout seuls.'}</p></div></div>
-    ${sitesLinks(D) ? `<div class="row" style="margin-top:8px">${sitesLinks(D)}</div>` : ''}</div>`);
+    ${sitesLinks(D) ? `<div class="row" style="margin-top:8px">${sitesLinks(D)}</div>` : ''}${siegeWarn()}</div>`);
+  const sc = $('#siegeClr'); if (sc) sc.onclick = () => {
+    const t = D.travaux || {}; ['adresse', 'rue', 'cp', 'ville', 'insee', 'dep', 'lat', 'lon', 'cle', 'bdnb', 'qpv', 'rdc', 'grd', 'posteDist', 'geoFor', 'altitude', 'siretEtab'].forEach(k => delete t[k]);
+    dirtyD(); rerender(); setTimeout(() => { const i = $('#qAdr'); if (i) { i.scrollIntoView({ block: 'center', behavior: 'smooth' }); i.focus({ preventScroll: true }); } }, 300);
+  };
+  const sk = $('#siegeKeep'); if (sk) sk.onclick = () => { D.siteSiegeOk = true; dirtyD(); const w = $('#siegeWarn'); if (w) w.remove(); };
   const qc = $('#qpvCard'), sh = $('#siteHead'); if (qc && sh) sh.insertAdjacentElement('afterend', qc);
   siteGeo();
   $$('[data-b="travaux.adresse"],[data-b="travaux.cp"],[data-b="travaux.ville"]').forEach(el => el.addEventListener('change', () => siteGeo()));
