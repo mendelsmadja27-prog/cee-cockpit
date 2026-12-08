@@ -3,6 +3,8 @@ import { auth, send } from './_lib.js';
 // Lecture d'un rapport de visite technique externe (PDF, photos, Word) par l'IA via Vercel AI Gateway.
 // Le navigateur envoie le texte extrait et des images des pages ; on renvoie les données au format du CRM.
 const MODEL = process.env.VT_MODEL || 'anthropic/claude-sonnet-5.5';
+let GOOD_MODEL = '';
+const FREE_FALLBACK = (process.env.VT_FREE_MODELS || 'anthropic/claude-haiku-5.5,google/gemini-3-flash,google/gemini-2.5-flash,google/gemini-3.1-flash-lite,google/gemini-2.5-flash-lite,alibaba/qwen3.5-flash').split(',').map(x => x.trim()).filter(Boolean);
 const GATEWAY = process.env.VT_GATEWAY || 'https://ai-gateway.vercel.sh/v1/chat/completions';
 
 const SCHEMA = `{
@@ -79,20 +81,23 @@ export default async function handler(req, res) {
       return send(res, 200, { ok: true, data: extractJSON((d.content || []).filter(b => b.type === 'text').map(b => b.text).join('')), model: 'anthropic' });
     } catch (e) { return send(res, 500, { error: String(e && e.message || e) }); }
   }
+  // modèle demandé, puis modèles ouverts au crédit gratuit d'AI Gateway si le compte est au niveau gratuit
+  const chain = [GOOD_MODEL || MODEL, ...FREE_FALLBACK].filter((m, i, a) => m && a.indexOf(m) === i);
   try {
-    const r = await fetch(GATEWAY, {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, max_tokens: 8000, temperature: 0, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content }] })
-    });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const msg = String((d.error && (d.error.message || d.error)) || r.status);
-      if (/credit card/i.test(msg)) return send(res, 402, { error: 'Lecture IA non activée : Vercel AI Gateway demande une carte bancaire sur le compte Vercel (crédit gratuit mensuel ensuite). Ajoutez-la dans Vercel, AI Gateway, ou renseignez une clé Anthropic (variable ANTHROPIC_API_KEY). Le rapport peut aussi être saisi à la main.' });
-      return send(res, 502, { error: 'Lecture IA indisponible : ' + msg });
+    let lastErr = '';
+    for (const model of chain) {
+      const r = await fetch(GATEWAY, {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, max_tokens: 8000, temperature: 0, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content }] })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { GOOD_MODEL = model; return send(res, 200, { ok: true, data: extractJSON(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content), model }); }
+      lastErr = String((d.error && (d.error.message || d.error)) || r.status);
+      if (/credit card/i.test(lastErr)) return send(res, 402, { error: 'Lecture IA non activée : Vercel AI Gateway demande une carte bancaire sur le compte Vercel (crédit gratuit mensuel ensuite).' });
+      if (!/free tier|not have access|not eligible|rate limit|429/i.test(lastErr) && r.status !== 403 && r.status !== 429) break;
     }
-    const out = extractJSON(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content);
-    return send(res, 200, { ok: true, data: out, model: MODEL });
+    return send(res, 502, { error: 'Lecture IA indisponible : ' + (/free tier/i.test(lastErr) ? 'aucun modèle de lecture ouvert au crédit gratuit pour le moment.' : lastErr) });
   } catch (e) {
     return send(res, 500, { error: String(e && e.message || e) });
   }
