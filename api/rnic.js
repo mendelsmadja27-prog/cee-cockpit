@@ -112,6 +112,45 @@ async function syndicsRank(q) {
   return { syndics: list, anonymes: { recherche: anonS, departement: anonD }, deps };
 }
 
+// ---- Énergie de chauffage : déduite des DPE ADEME (logements existants) à la même adresse ----
+const DPE = 'https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/values_agg';
+const ABR = { av: 'avenue', ave: 'avenue', r: 'rue', bd: 'boulevard', bld: 'boulevard', boul: 'boulevard', pl: 'place', all: 'allee', imp: 'impasse', che: 'chemin', chem: 'chemin', rte: 'route', sq: 'square', crs: 'cours', qu: 'quai', qua: 'quai', fg: 'faubourg', fbg: 'faubourg', pas: 'passage', pass: 'passage', res: 'residence', st: 'saint', ste: 'sainte', sen: 'sente', vla: 'villa', cite: 'cite', prom: 'promenade', mal: 'mail', hab: 'hameau', ham: 'hameau', lot: 'lotissement', gal: 'general', mar: 'marechal', pdt: 'president', prof: 'professeur', dr: 'docteur' };
+const STOP = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'l', 'd', 'a', 'au', 'aux', 'et']);
+const streetKey = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').map(w => ABR[w] || w).filter(w => w && !STOP.has(w)).join(' ');
+function adrKey(adr) {
+  const m = /^\s*(\d+)\s*(?:bis|ter|quater|[a-d])?\b[\s,]*(.*)$/i.exec(String(adr || '').replace(/\b\d{5}\b.*$/, ''));
+  return m ? m[1] + '|' + streetKey(m[2]) : null;
+}
+const ENER = v => { const x = String(v || '').toLowerCase(); return /gaz naturel/.test(x) ? 'gaz' : /lectric/.test(x) ? 'elec' : /seau|urbain/.test(x) ? 'rcu' : /fioul/.test(x) ? 'fioul' : /bois/.test(x) ? 'bois' : /gpl|propane|butane/.test(x) ? 'gpl' : x ? 'autre' : ''; };
+const INST = v => /mixte/i.test(v || '') ? 'mixte' : /collectif/i.test(v || '') ? 'collectif' : /individuel/i.test(v || '') ? 'individuel' : '';
+const DPEC = new Map();
+async function dpeCp(cp) {
+  const c = DPEC.get(cp); if (c && Date.now() - c.t < 6 * 3600e3) return c.m;
+  const u = DPE + '?' + new URLSearchParams({ field: 'nom_rue_ban;numero_voie_ban;type_energie_principale_chauffage;type_installation_chauffage', agg_size: '1000;300;10;5', size: '0', qs: `code_postal_ban:${cp} AND type_batiment:(appartement OR immeuble)` });
+  const r = await fetch(u); if (!r.ok) throw new Error('DPE ADEME ' + r.status);
+  const j = await r.json(), m = new Map();
+  (j.aggs || []).forEach(st => { const sk = streetKey(st.value);
+    (st.aggs || []).forEach(nu => { const k = String(parseInt(nu.value, 10)) + '|' + sk; const o = m.get(k) || { e: {}, i: {}, n: 0 };
+      (nu.aggs || []).forEach(en => { const e = ENER(en.value); (en.aggs || []).forEach(ins => { const i = INST(ins.value), n = +ins.total || 0; o.n += n; if (e) o.e[e] = (o.e[e] || 0) + n; if (i) o.i[i] = (o.i[i] || 0) + n; }); });
+      m.set(k, o); }); });
+  DPEC.set(cp, { t: Date.now(), m }); return m;
+}
+const top1 = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0] || [];
+async function energies(rows) {
+  const byCp = {}; rows.forEach(r => { if (/^\d{5}$/.test(r.cp || '')) (byCp[r.cp] = byCp[r.cp] || []).push(r); });
+  const cps = Object.keys(byCp).sort((a, b) => byCp[b].length - byCp[a].length).slice(0, 25);
+  const maps = {};
+  for (let i = 0; i < cps.length; i += 5) await Promise.all(cps.slice(i, i + 5).map(async cp => { try { maps[cp] = await dpeCp(cp); } catch (_) { } }));
+  const out = {};
+  rows.forEach(r => {
+    const m = maps[r.cp]; if (!m) return;
+    const k = adrKey(r.adr); const o = k && m.get(k); if (!o || !o.n) { out[r.id] = { n: 0 }; return; }
+    const [e, ne] = top1(o.e), [i] = top1(o.i);
+    out[r.id] = { e: e || '', part: ne && o.n ? Math.round(100 * ne / o.n) : 0, inst: i || '', n: o.n, detail: o.e };
+  });
+  return { energies: out, cps: cps.length, cpsTotal: Object.keys(byCp).length };
+}
+
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 export default async function handler(req, res) {
   let me; try { me = await auth(req); } catch (e) { return send(res, 503, { error: errMsg(e) }); } if (!me) return send(res, 401, { error: 'Accès refusé' });
@@ -148,6 +187,11 @@ export default async function handler(req, res) {
       return send(res, 200, { total: txt ? rows.length : total, affiches: rows.length, rows, syndics: Object.values(sy).sort((x, y) => y.n - x.n).slice(0, 50), periodes, direct: true });
     }
     // parc d'un syndic : toutes ses copropriétés (département(s) ou France), pour la fiche syndic
+    if (a === 'energie' && req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const rows = (body.rows || []).slice(0, 2000).map(r => ({ id: String(r.id || ''), adr: String(r.adr || '').slice(0, 120), cp: String(r.cp || '').slice(0, 5) }));
+      return send(res, 200, await energies(rows));
+    }
     if (a === 'parc') {
       const siren = String(req.query.siren || '').replace(/\D/g, '').slice(0, 9);
       if (siren.length !== 9) return send(res, 400, { error: 'SIREN du syndic manquant' });

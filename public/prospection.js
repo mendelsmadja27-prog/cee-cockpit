@@ -83,6 +83,18 @@ function prSynModal(r) {
   }).catch(e => { const el = $('#synOff'); if (el) el.textContent = e.message; });
 }
 
+// ---------- Énergie de chauffage (DPE ADEME) ----------
+const PR_EN = [['gaz', 'Gaz naturel'], ['elec', 'Électricité'], ['rcu', 'Réseau de chaleur'], ['fioul', 'Fioul'], ['bois', 'Bois'], ['gpl', 'GPL'], ['autre', 'Autre']];
+const prEnName = (k, au) => { const n = (PR_EN.find(x => x[0] === k) || [k, k])[1]; return au ? ({ gaz: 'au gaz', elec: 'à l\'électricité', rcu: 'par réseau de chaleur', fioul: 'au fioul', bois: 'au bois', gpl: 'au GPL', autre: 'à une autre énergie' }[k] || n) : n; };
+const prEnPill = x => !x || !x.n ? '' : `<span class="pill ${x.e === 'fioul' || x.e === 'gaz' ? 'w' : x.e === 'rcu' ? 'g' : ''}" title="D'après ${x.n} DPE à cette adresse (${x.part} % ${esc(prEnName(x.e))})${x.detail ? ' : ' + Object.entries(x.detail).map(([k, v]) => prEnName(k) + ' ' + v).join(', ') : ''}">${esc(prEnName(x.e))}${x.inst ? ' ' + esc(x.inst) : ''}</span>`;
+async function prEnLoad() {
+  const rows = ((PR.res || {}).rows || []).map(r => ({ id: r.id, adr: r.adr, cp: r.cp }));
+  if (!rows.length) { PR.en = { energies: {}, cps: 0, cpsTotal: 0 }; return; }
+  try { PR.en = await prApi('energie', {}, { rows }); } catch (e) { PR.en = { error: e.message, energies: {} }; }
+  PR.sel = new Set();
+  if ($('#prRes')) prResults();
+}
+
 async function renderProspection() {
   await whoami(); await prLoad();
   const n = PR.items.length;
@@ -111,29 +123,36 @@ function prSearchForm() {
       <label class="f">Nom du syndic<input id="pfSynd" value="${esc(f.synd || '')}" placeholder="ex. Foncia"></label>
       <label class="f">Période de construction<select id="pfPer"><option value="">Toutes</option>${(PR.periodes || []).map(p => `<option ${f.periode === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
       <label class="f">Recherche libre<input id="pfQ" value="${esc(f.q || '')}" placeholder="nom, rue…"></label>
+      <label class="f">Énergie de chauffage<select id="pfEn"><option value="">Toutes</option>${PR_EN.map(([k, l]) => `<option value="${k}" ${f.en === k ? 'selected' : ''}>${l}</option>`).join('')}<option value="inconnue" ${f.en === 'inconnue' ? 'selected' : ''}>Inconnue (aucun DPE trouvé)</option></select></label>
+      <label class="f">Installation de chauffage<select id="pfInst">${[['', 'Toutes'], ['collectif', 'Collective'], ['individuel', 'Individuelle'], ['mixte', 'Mixte']].map(([v, l]) => `<option value="${v}" ${f.inst === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     </div>
     <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="pfPdp" style="width:auto" ${f.pdp ? 'checked' : ''}> Seulement dans le périmètre de développement prioritaire d'un réseau de chaleur classé</label>
     <div class="row" style="margin-top:10px;gap:8px"><button class="btn p" type="button" id="pfGo">Rechercher</button><span class="small muted" id="pfStep"></span></div></div>
     <div id="prRes"></div>`;
   prApi('info').then(i => { const el = $('#prInfo'); if (el && i.total) el.insertAdjacentHTML('beforeend', ` <b>Interrogé en direct sur data.gouv.fr (mis à jour chaque jour) : ${fnum(i.total)} copropriétés.</b>`); }).catch(() => { });
   const go = async () => {
-    Object.assign(PR.f, { dep: $('#pfDep').value.trim(), ville: $('#pfVille').value.trim(), cp: $('#pfCp').value.trim(), qpv: $('#pfQpv').value, lotsMin: $('#pfMin').value.trim(), lotsMax: $('#pfMax').value.trim(), syndType: $('#pfSt').value, synd: $('#pfSynd').value.trim(), periode: $('#pfPer').value, q: $('#pfQ').value.trim(), pdp: $('#pfPdp').checked ? '1' : '' });
+    Object.assign(PR.f, { dep: $('#pfDep').value.trim(), ville: $('#pfVille').value.trim(), cp: $('#pfCp').value.trim(), qpv: $('#pfQpv').value, lotsMin: $('#pfMin').value.trim(), lotsMax: $('#pfMax').value.trim(), syndType: $('#pfSt').value, synd: $('#pfSynd').value.trim(), periode: $('#pfPer').value, q: $('#pfQ').value.trim(), pdp: $('#pfPdp').checked ? '1' : '', en: $('#pfEn').value, inst: $('#pfInst').value });
     try { localStorage.setItem('pr-f', JSON.stringify(PR.f)); } catch (_) { }
     if (!PR.f.dep) return toast('Indiquez au moins un département');
     $('#pfStep').textContent = 'Recherche…';
-    try { PR.res = await prApi('search', Object.fromEntries(Object.entries(PR.f).filter(([, v]) => v))); PR.periodes = PR.res.periodes; PR.sel = new Set(); $('#pfStep').textContent = ''; PR.syn = null; prResults(); prSynLoad(); }
+    try { PR.res = await prApi('search', Object.fromEntries(Object.entries(PR.f).filter(([, v]) => v))); PR.periodes = PR.res.periodes; PR.sel = new Set(); $('#pfStep').textContent = ''; PR.syn = null; PR.en = null; prResults(); prSynLoad(); prEnLoad(); }
     catch (e) { $('#pfStep').textContent = ''; toast(e.message); }
   };
-  $('#pfGo').onclick = go; $$('#ptab .card input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
+  $('#pfGo').onclick = go;
+  ['#pfEn', '#pfInst'].forEach(id => $(id).addEventListener('change', () => { PR.f.en = $('#pfEn').value; PR.f.inst = $('#pfInst').value; try { localStorage.setItem('pr-f', JSON.stringify(PR.f)); } catch (_) { } if (PR.res) { PR.sel = new Set(); prResults(); } })); $$('#ptab .card input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
   if (PR.res) prResults();
 }
 
 function prResults() {
-  const R = PR.res, rows = R.rows || [], ids = new Set(PR.items.map(x => x.id));
+  const R = PR.res, all = R.rows || [], ids = new Set(PR.items.map(x => x.id));
+  const EN = PR.en && PR.en.energies, fe = PR.f.en || '', fi = PR.f.inst || '', enF = !!(fe || fi);
+  const rows = enF && EN ? all.filter(r => { const x = EN[r.id]; if (fe === 'inconnue') return !x || !x.n; if (!x || !x.n) return false; return (!fe || x.e === fe) && (!fi || x.inst === fi); }) : all;
+  const enLbl = [fe && fe !== 'inconnue' ? (rows.length > 1 ? 'chauffées ' : 'chauffée ') + prEnName(fe, true) : fe === 'inconnue' ? 'sans DPE trouvé' : '', fi ? 'en chauffage ' + ({ collectif: 'collectif', individuel: 'individuel', mixte: 'mixte' }[fi]) : ''].filter(Boolean).join(', ');
   const nq = rows.filter(r => r.qpv).length, lots = rows.reduce((s, r) => s + r.lotsHab, 0);
-  $('#prRes').innerHTML = `<div class="card" id="prSyn"></div><div class="card"><div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><h2 style="flex:1;margin:0">${fnum(R.total)} copropriété${R.total > 1 ? 's' : ''}${R.total > rows.length ? ` (les ${fnum(rows.length)} plus grandes affichées)` : ''}</h2>
+  $('#prRes').innerHTML = `<div class="card" id="prSyn"></div><div class="card"><div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><h2 style="flex:1;margin:0">${enF && EN ? `${fnum(rows.length)} copropriété${rows.length > 1 ? 's' : ''} ${esc(enLbl)} <span class="small muted" style="font-weight:400">sur les ${fnum(all.length)} plus grandes de la recherche (${fnum(R.total)} au total)</span>` : `${fnum(R.total)} copropriété${R.total > 1 ? 's' : ''}${R.total > all.length ? ` (les ${fnum(all.length)} plus grandes affichées)` : ''}`}</h2>
       <span class="pill i">${fnum(nq)} en QPV</span><span class="pill">${fnum(lots)} logements</span>
       <button class="btn s" type="button" id="prCsv">Exporter (CSV)</button></div>
+    ${!PR.en ? '<p class="small muted" style="margin:8px 0 0">Recherche de l\'énergie de chauffage dans les DPE de l\'ADEME…</p>' : PR.en.error ? `<p class="small" style="margin:8px 0 0">Énergie de chauffage indisponible : ${esc(PR.en.error)}</p>` : `<p class="small muted" style="margin:8px 0 0">Énergie de chauffage d'après les DPE de l'ADEME à la même adresse : trouvée pour ${fnum(all.filter(r => EN[r.id] && EN[r.id].n).length)} copropriétés sur ${fnum(all.length)}${PR.en.cps < PR.en.cpsTotal ? ` (les ${PR.en.cps} codes postaux les plus représentés sur ${PR.en.cpsTotal})` : ''}.</p>`}
     <div id="prMap" style="height:340px;border-radius:8px;margin:10px 0"></div>
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><span class="small" id="prSelN">0 sélectionnée</span>
       <label class="small">Attribuer à <select id="prWho">${(PR.team || []).map(u => `<option value="${esc(u.id)}" ${u.id === (ME || {}).id ? 'selected' : ''}>${esc(u.nom)}</option>`).join('')}</select></label>
@@ -143,7 +162,7 @@ function prResults() {
       <td><b>${esc(r.nom || 'Copropriété ' + r.id)}</b><div class="muted">${esc(r.id)}</div></td><td>${esc(r.adr)}<div class="muted">${esc(r.cp)} ${esc(r.ville)}</div></td>
       <td class="r num">${fnum(r.lotsHab)}<div class="muted">${fnum(r.lots)} lots</div></td><td>${esc(r.periode || '–')}</td>
       <td>${prSynCell(r, `data-synr="${i}"`)}</td>
-      <td>${r.qpv ? `<span class="pill i" title="${esc(r.qpvNom)}">QPV</span> ` : ''}${r.pdp ? '<span class="pill w" title="Périmètre de développement prioritaire d\'un réseau de chaleur classé">Réseau chaleur</span> ' : ''}${r.aidee ? '<span class="pill">Aidée</span> ' : ''}${ids.has(r.id) ? '<span class="pill g">Prospect</span>' : ''}</td></tr>`).join('')}
+      <td>${r.qpv ? `<span class="pill i" title="${esc(r.qpvNom)}">QPV</span> ` : ''}${r.pdp ? '<span class="pill w" title="Périmètre de développement prioritaire d\'un réseau de chaleur classé">Réseau chaleur</span> ' : ''}${r.aidee ? '<span class="pill">Aidée</span> ' : ''}${ids.has(r.id) ? '<span class="pill g">Prospect</span>' : ''}${prEnPill(EN && EN[r.id])}</td></tr>`).join('')}
     </tbody></table></div></div>
 `;
   const upd = () => { const n = PR.sel.size; $('#prSelN').textContent = `${n} sélectionnée${n > 1 ? 's' : ''}`; $('#prAdd').disabled = !n; };
@@ -157,7 +176,7 @@ function prResults() {
     try { PR.items = (await prApi('prospects-save', {}, { items: add })).items; toast(`${add.length} prospect${add.length > 1 ? 's' : ''} ajouté${add.length > 1 ? 's' : ''} pour ${prWho(who)}`); PR.sel = new Set(); prResults(); const t = $$('[data-pt=prospects]')[0]; if (t) t.textContent = `Prospects de l'équipe (${PR.items.length})`; }
     catch (e) { toast(e.message); }
   };
-  $('#prCsv').onclick = () => prCsv('coproprietes.csv', [['Immatriculation', 'Copropriété', 'Adresse', 'CP', 'Ville', 'Lots habitation', 'Lots total', 'Construction', 'Syndic', 'Type syndic', 'SIRET syndic', 'Interlocuteur', 'Téléphone', 'Email', 'QPV', 'PDP réseau de chaleur']].concat(rows.map(r => { const c = prC(r) || {}; return [r.id, r.nom, r.adr, r.cp, r.ville, r.lotsHab, r.lots, r.periode, r.synd, r.syndType, r.syndSiret, c.interlocuteur, c.tel, c.email, r.qpvNom, r.pdp]; })));
+  $('#prCsv').onclick = () => prCsv('coproprietes.csv', [['Immatriculation', 'Copropriété', 'Adresse', 'CP', 'Ville', 'Lots habitation', 'Lots total', 'Construction', 'Syndic', 'Type syndic', 'SIRET syndic', 'Interlocuteur', 'Téléphone', 'Email', 'QPV', 'PDP réseau de chaleur', 'Énergie de chauffage', 'Installation', 'DPE trouvés']].concat(rows.map(r => { const c = prC(r) || {}, x = (EN && EN[r.id]) || {}; return [r.id, r.nom, r.adr, r.cp, r.ville, r.lotsHab, r.lots, r.periode, r.synd, r.syndType, r.syndSiret, c.interlocuteur, c.tel, c.email, r.qpvNom, r.pdp, x.e ? prEnName(x.e) : '', x.inst || '', x.n || 0]; })));
   // carte des résultats
   const m = $('#prMap'); if (m && window.L) {
     const map = L.map(m, { scrollWheelZoom: false }); L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxZoom: 19, attribution: '© IGN' }).addTo(map);
