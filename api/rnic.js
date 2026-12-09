@@ -118,7 +118,7 @@ const ABR = { av: 'avenue', ave: 'avenue', r: 'rue', bd: 'boulevard', bld: 'boul
 const STOP = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'l', 'd', 'a', 'au', 'aux', 'et']);
 const streetKey = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').map(w => ABR[w] || w).filter(w => w && !STOP.has(w)).join(' ');
 function adrKey(adr) {
-  const m = /^\s*(\d+)\s*(?:bis|ter|quater|[a-d])?\b[\s,]*(.*)$/i.exec(String(adr || '').replace(/\b\d{5}\b.*$/, ''));
+  const m = /^\s*(\d+)\s*(?:bis|ter|quater|[a-d])?\b(?:\s*[-/à]\s*\d+\s*(?:bis|ter|[a-d])?\b)*[\s,]*(.*)$/i.exec(String(adr || '').replace(/\b\d{5}\b.*$/, ''));
   return m ? m[1] + '|' + streetKey(m[2]) : null;
 }
 const ENER = v => { const x = String(v || '').toLowerCase(); return /gaz naturel/.test(x) ? 'gaz' : /lectric/.test(x) ? 'elec' : /seau|urbain/.test(x) ? 'rcu' : /fioul/.test(x) ? 'fioul' : /bois/.test(x) ? 'bois' : /gpl|propane|butane/.test(x) ? 'gpl' : x ? 'autre' : ''; };
@@ -126,7 +126,7 @@ const INST = v => /mixte/i.test(v || '') ? 'mixte' : /collectif/i.test(v || '') 
 const DPEC = new Map();
 async function dpeCp(cp) {
   const c = DPEC.get(cp); if (c && Date.now() - c.t < 6 * 3600e3) return c.m;
-  const u = DPE + '?' + new URLSearchParams({ field: 'nom_rue_ban;numero_voie_ban;type_energie_principale_chauffage;type_installation_chauffage', agg_size: '1000;300;10;5', size: '0', qs: `code_postal_ban:${cp} AND type_batiment:(appartement OR immeuble)` });
+  const u = DPE + '?' + new URLSearchParams({ field: 'nom_rue_ban;numero_voie_ban;type_energie_principale_chauffage;type_installation_chauffage', agg_size: '1000;600;10;5', size: '0', qs: `code_postal_ban:${cp} AND type_batiment:(appartement OR immeuble)` });
   const r = await fetch(u); if (!r.ok) throw new Error('DPE ADEME ' + r.status);
   const j = await r.json(), m = new Map();
   (j.aggs || []).forEach(st => { const sk = streetKey(st.value);
@@ -138,9 +138,9 @@ async function dpeCp(cp) {
 const top1 = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0] || [];
 async function energies(rows) {
   const byCp = {}; rows.forEach(r => { if (/^\d{5}$/.test(r.cp || '')) (byCp[r.cp] = byCp[r.cp] || []).push(r); });
-  const cps = Object.keys(byCp).sort((a, b) => byCp[b].length - byCp[a].length).slice(0, 25);
+  const cps = Object.keys(byCp).sort((a, b) => byCp[b].length - byCp[a].length).slice(0, 45);
   const maps = {};
-  for (let i = 0; i < cps.length; i += 5) await Promise.all(cps.slice(i, i + 5).map(async cp => { try { maps[cp] = await dpeCp(cp); } catch (_) { } }));
+  for (let i = 0; i < cps.length; i += 9) await Promise.all(cps.slice(i, i + 9).map(async cp => { try { maps[cp] = await dpeCp(cp); } catch (_) { } }));
   const out = {};
   rows.forEach(r => {
     const m = maps[r.cp]; if (!m) return;
