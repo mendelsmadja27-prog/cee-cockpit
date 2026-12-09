@@ -119,7 +119,7 @@ function prSearchForm() {
     try { localStorage.setItem('pr-f', JSON.stringify(PR.f)); } catch (_) { }
     if (!PR.f.dep) return toast('Indiquez au moins un département');
     $('#pfStep').textContent = 'Recherche…';
-    try { PR.res = await prApi('search', Object.fromEntries(Object.entries(PR.f).filter(([, v]) => v))); PR.periodes = PR.res.periodes; PR.sel = new Set(); $('#pfStep').textContent = ''; prResults(); }
+    try { PR.res = await prApi('search', Object.fromEntries(Object.entries(PR.f).filter(([, v]) => v))); PR.periodes = PR.res.periodes; PR.sel = new Set(); $('#pfStep').textContent = ''; PR.syn = null; prResults(); prSynLoad(); }
     catch (e) { $('#pfStep').textContent = ''; toast(e.message); }
   };
   $('#pfGo').onclick = go; $$('#ptab .card input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
@@ -129,7 +129,7 @@ function prSearchForm() {
 function prResults() {
   const R = PR.res, rows = R.rows || [], ids = new Set(PR.items.map(x => x.id));
   const nq = rows.filter(r => r.qpv).length, lots = rows.reduce((s, r) => s + r.lotsHab, 0);
-  $('#prRes').innerHTML = `<div class="card"><div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><h2 style="flex:1;margin:0">${fnum(R.total)} copropriété${R.total > 1 ? 's' : ''}${R.total > rows.length ? ` (les ${fnum(rows.length)} plus grandes affichées)` : ''}</h2>
+  $('#prRes').innerHTML = `<div class="card" id="prSyn"></div><div class="card"><div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><h2 style="flex:1;margin:0">${fnum(R.total)} copropriété${R.total > 1 ? 's' : ''}${R.total > rows.length ? ` (les ${fnum(rows.length)} plus grandes affichées)` : ''}</h2>
       <span class="pill i">${fnum(nq)} en QPV</span><span class="pill">${fnum(lots)} logements</span>
       <button class="btn s" type="button" id="prCsv">Exporter (CSV)</button></div>
     <div id="prMap" style="height:340px;border-radius:8px;margin:10px 0"></div>
@@ -143,16 +143,12 @@ function prResults() {
       <td>${prSynCell(r, `data-synr="${i}"`)}</td>
       <td>${r.qpv ? `<span class="pill i" title="${esc(r.qpvNom)}">QPV</span> ` : ''}${r.pdp ? '<span class="pill w" title="Périmètre de développement prioritaire d\'un réseau de chaleur classé">Réseau chaleur</span> ' : ''}${r.aidee ? '<span class="pill">Aidée</span> ' : ''}${ids.has(r.id) ? '<span class="pill g">Prospect</span>' : ''}</td></tr>`).join('')}
     </tbody></table></div></div>
-    ${(R.syndics || []).length ? `<div class="card"><h2>Syndics de cette recherche</h2><p class="sub">Les gestionnaires qui ont le plus de copropriétés dans la zone : un seul rendez-vous peut ouvrir plusieurs immeubles.</p>
-      <div style="overflow-x:auto"><table class="tbl small"><thead><tr><th>Syndic</th><th>SIRET</th><th class="r">Copropriétés</th><th class="r">dont en QPV</th><th class="r">Logements</th><th>Contact</th><th></th></tr></thead><tbody>
-      ${R.syndics.map((s, i) => `<tr><td><b>${esc(s.synd)}</b><div class="muted">${esc(s.ville || '')}</div></td><td>${s.siret ? `<a target="_blank" rel="noopener" href="https://annuaire-entreprises.data.gouv.fr/etablissement/${esc(s.siret)}">${esc(s.siret)}</a>` : '–'}</td><td class="r num">${s.n}</td><td class="r num">${s.qpv}</td><td class="r num">${fnum(s.lots)}</td><td>${(() => { const sr = { synd: s.synd, syndSiret: s.siret, syndVille: s.ville, syndType: 'professionnel' }; const c = prC(sr); return (c && (c.tel || c.email) ? `<div class="small">${c.interlocuteur ? esc(c.interlocuteur) + '<br>' : ''}${c.tel ? `<a href="tel:${esc(c.tel.replace(/\s/g, ''))}">${esc(c.tel)}</a><br>` : ''}${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}</div>` : '') + `<button class="btn s" type="button" data-syns="${i}">${c ? 'Coordonnées' : 'Trouver les coordonnées'}</button>`; })()}</td><td class="r"><button class="btn s" type="button" data-psy="${i}">Sélectionner ses copropriétés</button></td></tr>`).join('')}
-      </tbody></table></div></div>` : ''}`;
+`;
   const upd = () => { const n = PR.sel.size; $('#prSelN').textContent = `${n} sélectionnée${n > 1 ? 's' : ''}`; $('#prAdd').disabled = !n; };
   $$('.prS').forEach(c => c.onchange = () => { c.checked ? PR.sel.add(+c.value) : PR.sel.delete(+c.value); upd(); });
   $('#prAll').onchange = e => { $$('.prS:not(:disabled)').forEach(c => { c.checked = e.target.checked; e.target.checked ? PR.sel.add(+c.value) : PR.sel.delete(+c.value); }); upd(); };
   $$('[data-synr]').forEach(b => b.onclick = () => prSynModal(rows[+b.dataset.synr]));
-  $$('[data-syns]').forEach(b => b.onclick = () => { const s = R.syndics[+b.dataset.syns]; prSynModal(Object.assign({ synd: s.synd, syndSiret: s.siret, syndVille: s.ville, syndType: 'professionnel' }, rows.find(r => r.synd === s.synd) || {})); });
-  $$('[data-psy]').forEach(b => b.onclick = () => { const s = R.syndics[+b.dataset.psy]; $$('.prS:not(:disabled)').forEach(c => { if (rows[+c.value].synd === s.synd) { c.checked = true; PR.sel.add(+c.value); } }); upd(); $('#prAdd').scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+  PR.selSiren = siren => { $$('.prS:not(:disabled)').forEach(c => { if (String(rows[+c.value].syndSiret || '').startsWith(siren)) { c.checked = true; PR.sel.add(+c.value); } }); upd(); $('#prAdd').scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   $('#prAdd').onclick = async () => {
     const who = $('#prWho').value, now = new Date().toISOString();
     const add = [...PR.sel].map(i => rows[i]).map(r => Object.assign({}, r, { statut: 'afaire', assigne: who, creeLe: now, creePar: (ME || {}).nom || '', notes: '', relance: '' }));
@@ -168,6 +164,57 @@ function prResults() {
     if (g.getLayers().length) map.fitBounds(g.getBounds().pad(0.05)); else map.setView([46.6, 2.4], 6);
   }
   upd();
+  prSynRender();
+}
+
+// ---------- Classement des syndics (en haut des résultats) ----------
+const PR_SYN_SORT = [['rech', 'Copropriétés dans votre recherche'], ['dep', 'Copropriétés dans le département'], ['france', 'Copropriétés en France'], ['lots', 'Logements dans votre recherche'], ['qpv', 'Copropriétés en QPV dans votre recherche']];
+PR.synSort = PR.synSort || { by: 'rech', desc: true, hors: true, n: 12 };
+async function prSynLoad() {
+  PR.syn = { loading: true }; prSynRender();
+  try { PR.syn = await prApi('syndics', Object.fromEntries(Object.entries(PR.f).filter(([, v]) => v))); }
+  catch (e) { PR.syn = { error: e.message }; }
+  prSynRender();
+}
+function prSynRender() {
+  const el = $('#prSyn'); if (!el) return;
+  const Y = PR.syn, o = PR.synSort;
+  const head = `<div class="row" style="align-items:flex-end;gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:260px"><h2 style="margin:0">Syndics de la zone</h2>
+    <p class="sub" style="margin:4px 0 0">Les gestionnaires qui ont le plus de copropriétés : un seul rendez-vous peut ouvrir plusieurs immeubles. Comptés dans votre recherche, dans tout le département${Y && Y.deps && Y.deps.length > 1 ? 's ' + esc(Y.deps.join(', ')) : Y && Y.deps ? ' ' + esc(Y.deps[0]) : ''} et en France.</p></div>
+    <label class="f" style="margin:0">Trier par<select id="psBy">${PR_SYN_SORT.map(([k, l]) => `<option value="${k}" ${o.by === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="f" style="margin:0">Ordre<select id="psOrd"><option value="1" ${o.desc ? 'selected' : ''}>Du plus grand au plus petit</option><option value="0" ${!o.desc ? 'selected' : ''}>Du plus petit au plus grand</option></select></label>
+    <label class="small" style="display:flex;gap:6px;align-items:center;padding-bottom:10px"><input type="checkbox" id="psHors" style="width:auto" ${o.hors ? 'checked' : ''}> Inclure les syndics absents de votre recherche</label></div>`;
+  if (!Y) return prSynLoad();
+  if (Y.loading) { el.innerHTML = head + '<p class="small muted" style="margin-top:12px">Classement des syndics en cours (recherche, département, France)…</p>'; return prSynBind(); }
+  if (Y.error) { el.innerHTML = head + `<div class="alert warn small" style="margin-top:12px">Classement indisponible : ${esc(Y.error)} <button class="btn s" type="button" id="psRetry" data-nogo="1">Réessayer</button></div>`; prSynBind(); const r = $('#psRetry'); if (r) r.onclick = prSynLoad; return; }
+  const val = c => o.by === 'dep' ? c.dep.n : o.by === 'france' ? (c.france ?? -1) : o.by === 'lots' ? c.rech.lots : o.by === 'qpv' ? c.rech.qpv : c.rech.n;
+  let list = (Y.syndics || []).filter(c => o.hors || c.rech.n);
+  if (o.by === 'france') list = list.filter(c => c.france != null);
+  list.sort((x, y) => (o.desc ? val(y) - val(x) : val(x) - val(y)) || (y.dep.n - x.dep.n));
+  const shown = list.slice(0, o.n);
+  const stat = (n, l, strong) => `<div style="flex:1;min-width:84px"><div class="num" style="font-size:${strong ? '26px' : '20px'};font-weight:700;line-height:1.1">${n == null ? '–' : fnum(n)}</div><div class="small muted">${l}</div></div>`;
+  el.innerHTML = head + `<p class="small muted" style="margin:10px 0">${fnum(list.length)} syndic${list.length > 1 ? 's' : ''}${Y.anonymes && Y.anonymes.recherche ? `, plus ${fnum(Y.anonymes.recherche)} copropriété${Y.anonymes.recherche > 1 ? 's' : ''} de votre recherche au syndic non publié (bénévole)` : ''}.${o.by === 'france' ? ' Total en France calculé pour les 25 syndics les plus présents.' : ''}</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px">
+    ${shown.map(c => { const ag = c.agences[0] || {}; const sr = { synd: c.nom, syndSiret: ag.siret || '', syndVille: c.ville, syndType: 'professionnel' }; const k = prC(sr); const hors = !c.rech.n;
+      return `<div style="border:1px solid var(--line,#e2e8f0);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px;${hors ? 'background:var(--bg2,#f8fafc)' : ''}">
+        <div><div style="font-weight:700;font-size:16px">${esc(c.nom)}</div>
+          <div class="small muted">${esc(c.ville || '')}${c.agences.length > 1 ? `, ${c.agences.length} agences dans la zone` : ''}, SIREN <a target="_blank" rel="noopener" href="https://annuaire-entreprises.data.gouv.fr/entreprise/${esc(c.siren)}">${esc(c.siren)}</a></div>
+          ${hors ? '<span class="pill w" style="margin-top:6px;display:inline-block">Hors de votre recherche</span>' : ''}</div>
+        <div class="row" style="gap:8px;flex-wrap:nowrap;align-items:flex-start">${stat(c.rech.n, 'dans votre recherche' + (c.rech.qpv ? `, dont ${fnum(c.rech.qpv)} en QPV` : ''), o.by === 'rech' || o.by === 'qpv' || o.by === 'lots')}${stat(c.dep.n, 'dans le département', o.by === 'dep')}${stat(c.france, 'en France', o.by === 'france')}</div>
+        <div class="small muted">${fnum(c.rech.lots)} logements dans votre recherche, ${fnum(c.dep.lots)} dans le département</div>
+        ${k && (k.tel || k.email || k.interlocuteur) ? `<div class="small">${k.interlocuteur ? esc(k.interlocuteur) + (k.fonction ? ' (' + esc(k.fonction) + ')' : '') + '<br>' : ''}${k.tel ? `<a href="tel:${esc(k.tel.replace(/\s/g, ''))}">${esc(k.tel)}</a> ` : ''}${k.email ? `<a href="mailto:${esc(k.email)}">${esc(k.email)}</a>` : ''}</div>` : ''}
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:auto"><button class="btn s" type="button" data-psc="${esc(c.siren)}">${k ? 'Coordonnées' : 'Trouver les coordonnées'}</button>${c.rech.n ? `<button class="btn s" type="button" data-pss="${esc(c.siren)}">Sélectionner ses copropriétés</button>` : ''}</div></div>`; }).join('')}
+    </div>${list.length > o.n ? `<div style="text-align:center;margin-top:12px"><button class="btn s" type="button" id="psMore">Afficher ${Math.min(12, list.length - o.n)} syndics de plus (${fnum(list.length - o.n)} restants)</button></div>` : ''}`;
+  prSynBind();
+  $$('[data-psc]').forEach(b => b.onclick = () => { const c = Y.syndics.find(x => x.siren === b.dataset.psc); const ag = c.agences.find(a => a.rech) || c.agences[0] || {}; const row = ((PR.res || {}).rows || []).find(r => String(r.syndSiret || '').startsWith(c.siren)) || {}; prSynModal(Object.assign({}, row, { synd: c.nom, syndSiret: ag.siret || '', syndVille: ag.ville || c.ville, syndType: 'professionnel' })); });
+  $$('[data-pss]').forEach(b => b.onclick = () => PR.selSiren && PR.selSiren(b.dataset.pss));
+  const m = $('#psMore'); if (m) m.onclick = () => { o.n += 12; prSynRender(); };
+}
+function prSynBind() {
+  const o = PR.synSort, by = $('#psBy'), ord = $('#psOrd'), h = $('#psHors');
+  if (by) by.onchange = () => { o.by = by.value; o.n = 12; prSynRender(); };
+  if (ord) ord.onchange = () => { o.desc = ord.value === '1'; o.n = 12; prSynRender(); };
+  if (h) h.onchange = () => { o.hors = h.checked; o.n = 12; prSynRender(); };
 }
 
 // ---------- Prospects de l'équipe ----------

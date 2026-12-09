@@ -23,7 +23,7 @@ const short = r => ({
 });
 
 async function tab(params) {
-  const u = API + '?' + params.toString().replace(/(__isnull|__isnotnull|__groupby|__count)=(?=&|$)/g, '$1');
+  const u = API + '?' + params.toString().replace(/(__isnull|__isnotnull|__groupby|__count|__sum)=(?=&|$)/g, '$1');
   const r = await fetch(u, { headers: { Accept: 'application/json' } });
   const t = await r.text();
   if (!r.ok) throw new Error('Registre des copropriétés (data.gouv.fr) : ' + r.status + ' ' + t.slice(0, 160));
@@ -66,6 +66,52 @@ async function syndicInfo(siret, nom) {
   SYN.set(k, out); return out;
 }
 
+// ---- Classement des syndics : dans la recherche, dans le(s) département(s), en France ----
+async function groupAll(p, maxPages = 15) {
+  const base = new URLSearchParams(p); base.set('page_size', '200');
+  let out = [], page = 1;
+  while (page <= maxPages) {
+    const batch = await Promise.all([0, 1, 2, 3, 4].map(k => page + k).filter(n => n <= maxPages).map(n => tab(new URLSearchParams([...base, ['page', String(n)]])).then(j => j.data || []).catch(() => [])));
+    batch.forEach(d => { out = out.concat(d); });
+    if (batch.some(d => d.length < 200)) break;
+    page += 5;
+  }
+  return out;
+}
+const AGG = ['siret_representant_legal__groupby', 'raison_sociale_representant_legal__groupby', 'commune_representant_legal__groupby', 'siret_representant_legal__count', 'nombre_lots_habitation__sum'];
+const withAgg = p => { const q = new URLSearchParams(p); AGG.forEach(k => q.set(k, '')); return q; };
+async function syndicsRank(q) {
+  const { p, deps } = filters(q);
+  const depP = new URLSearchParams(); depP.set(deps.length > 1 ? 'code_officiel_departement__in' : 'code_officiel_departement__exact', deps.join(','));
+  const qpvP = new URLSearchParams(p); qpvP.delete('code_qp_2024__isnull'); qpvP.set('code_qp_2024__isnotnull', '');
+  const [inS, inQ, inD] = await Promise.all([groupAll(withAgg(p)), q.qpv === '0' ? [] : groupAll(withAgg(qpvP)), groupAll(withAgg(depP))]);
+  const C = new Map(); let anonS = 0, anonD = 0;
+  const get = (r) => {
+    const siret = String(r.siret_representant_legal || ''), siren = siret.slice(0, 9);
+    if (!/^\d{9}/.test(siren)) return null;
+    let c = C.get(siren);
+    if (!c) { c = { siren, nom: (r.raison_sociale_representant_legal || '').trim(), agences: {}, rech: { n: 0, qpv: 0, lots: 0 }, dep: { n: 0, lots: 0 }, france: null }; C.set(siren, c); }
+    const a = c.agences[siret] = c.agences[siret] || { siret, ville: r.commune_representant_legal || '', nom: (r.raison_sociale_representant_legal || '').trim(), rech: 0, dep: 0 };
+    return [c, a];
+  };
+  inS.forEach(r => { const x = get(r); const n = +r.siret_representant_legal__count || 0; if (!x) { anonS += n; return; } x[0].rech.n += n; x[0].rech.lots += +r.nombre_lots_habitation__sum || 0; x[1].rech += n; });
+  inQ.forEach(r => { const x = get(r); if (x) x[0].rech.qpv += +r.siret_representant_legal__count || 0; });
+  if (q.qpv === '1') C.forEach(c => { c.rech.qpv = c.rech.n; });
+  inD.forEach(r => { const x = get(r); const n = +r.siret_representant_legal__count || 0; if (!x) { anonD += n; return; } x[0].dep.n += n; x[0].dep.lots += +r.nombre_lots_habitation__sum || 0; x[1].dep += n; });
+  let list = [...C.values()];
+  list.forEach(c => { const ag = Object.values(c.agences).sort((x, y) => y.dep - x.dep); c.agences = ag; c.nom = (ag.find(a => a.rech) || ag[0] || {}).nom || c.nom; c.ville = (ag.find(a => a.rech) || ag[0] || {}).ville || ''; });
+  // total en France pour les syndics les plus présents (dans la recherche ou le département)
+  const top = new Set([...list].sort((x, y) => y.rech.n - x.rech.n).slice(0, 25).concat([...list].sort((x, y) => y.dep.n - x.dep.n).slice(0, 25)));
+  const tops = [...top];
+  for (let i = 0; i < tops.length; i += 10) {
+    await Promise.all(tops.slice(i, i + 10).map(async c => {
+      try { const j = await tab(new URLSearchParams({ siret_representant_legal__contains: c.siren, page_size: '1', columns: 'siret_representant_legal' })); c.france = (j.meta || {}).total || 0; } catch (_) { }
+    }));
+  }
+  list = list.filter(c => c.rech.n || c.dep.n >= 2 || top.has(c));
+  return { syndics: list, anonymes: { recherche: anonS, departement: anonD }, deps };
+}
+
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 export default async function handler(req, res) {
   let me; try { me = await auth(req); } catch (e) { return send(res, 503, { error: errMsg(e) }); } if (!me) return send(res, 401, { error: 'Accès refusé' });
@@ -100,6 +146,9 @@ export default async function handler(req, res) {
       let periodes = [];
       try { const pp = new URLSearchParams(); pp.set(f.deps.length > 1 ? 'code_officiel_departement__in' : 'code_officiel_departement__exact', f.deps.join(',')); pp.set('periode_construction__groupby', ''); pp.set('periode_construction__count', ''); pp.set('page_size', '50'); periodes = ((await tab(pp)).data || []).map(x => x.periode_construction).filter(Boolean).sort(); } catch (_) { }
       return send(res, 200, { total: txt ? rows.length : total, affiches: rows.length, rows, syndics: Object.values(sy).sort((x, y) => y.n - x.n).slice(0, 50), periodes, direct: true });
+    }
+    if (a === 'syndics') {
+      try { return send(res, 200, await syndicsRank(req.query)); } catch (e) { return send(res, e.code || 500, { error: e.message }); }
     }
     if (a === 'syndic') {
       const siret = String(req.query.siret || '').replace(/\D/g, ''), nom = String(req.query.nom || '').trim();
