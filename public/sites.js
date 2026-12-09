@@ -121,10 +121,28 @@ function tabSite() {
     dirtyD(); rerender(); setTimeout(() => { const i = $('#qAdr'); if (i) { i.scrollIntoView({ block: 'center', behavior: 'smooth' }); i.focus({ preventScroll: true }); } }, 300);
   };
   const sk = $('#siegeKeep'); if (sk) sk.onclick = () => { D.siteSiegeOk = true; dirtyD(); const w = $('#siegeWarn'); if (w) w.remove(); };
-  const qc = $('#qpvCard'), sh = $('#siteHead'); if (qc && sh) sh.insertAdjacentElement('afterend', qc);
+  siteOrder(); siteOrderWatch();
   siteGeo();
   $$('[data-b="travaux.adresse"],[data-b="travaux.cp"],[data-b="travaux.ville"]').forEach(el => el.addEventListener('change', () => siteGeo()));
   const nm = $('#siteNom'); if (nm) nm.onchange = () => { D.batiment = nm.value.trim(); dirtyD(); };
+}
+
+// Ordre des blocs de l'onglet Site & travaux : nom du site, puis la saisie (adresse, opération, contacts),
+// puis les informations de contexte (QPV, réseaux, cadastre) et les formulaires.
+function siteOrder() {
+  const tab = $('#tab'); if (!tab || curTab() !== 'client') return;
+  const sh = $('#siteHead'), adr = $('#qAdr'), two = adr && adr.closest('.two');
+  const seq = [sh, two && two.parentElement === tab ? two : null, $('#qpvCard'), $('#resCard'), $('#cadCard')].filter(Boolean);
+  let prev = null;
+  seq.forEach(el => { if (prev ? prev.nextElementSibling !== el : tab.firstElementChild !== el) { if (prev) prev.after(el); else tab.prepend(el); } prev = el; });
+  if (two && two.children.length === 2) {
+    const [l, r] = two.children, ct = [...r.querySelectorAll(':scope > .card')].find(c => /^Contact sur site/.test(((c.querySelector('h2') || {}).textContent || '').trim()));
+    if (ct) l.appendChild(ct);
+  }
+}
+function siteOrderWatch() {
+  const tab = $('#tab'); if (!tab || tab._sow) return; tab._sow = true;
+  new MutationObserver(() => { clearTimeout(tab._sot); tab._sot = setTimeout(siteOrder, 30); }).observe(tab, { childList: true });
 }
 
 // ---------- Navigation : client (Fiche client | Sites) puis, dans un site, ses dossiers et leurs onglets ----------
@@ -136,10 +154,11 @@ async function siteBar() {
   const group = await sitesGroup(); if (!D || $('#siteBar')) return;
   const k = siteKeyOf(D), s = sitesOf(group).find(x => x.key === k); const nav = $('nav.tabs'); if (!nav) return;
   const ct = curTab(), ops = s ? s.ops : [D];
-  nav.insertAdjacentHTML('beforebegin', `<div id="siteBar"><div class="small muted">Site</div><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:17px">${esc(siteNameOf(D))}</b><span class="small muted">${esc((D.travaux || {}).adresse || '')}</span></div>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${ops.map(d => `<a class="opchip ${d.id === D.id ? 'on' : ''}" href="#/d/${d.id}/${ct}">${esc(d.fiche || (d.secteur === 'libre' ? 'Devis libre' : 'Opération à choisir'))} <span class="muted">${esc(d.ref)}</span></a>`).join('')}<button class="opchip add" type="button" id="siteOpAdd">+ Nouveau devis sur ce site</button></div></div>`);
+  nav.insertAdjacentHTML('beforebegin', `<div id="siteBar"><div class="small muted">Site</div><div class="row" style="align-items:baseline;gap:var(--space-3);flex-wrap:wrap;padding-right:220px"><span class="sbname">${esc(siteNameOf(D))}</span><span class="small muted">${esc((D.travaux || {}).adresse || '')}</span></div>
+    <div class="row" style="gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-3)">${ops.map(d => `<a class="opchip ${d.id === D.id ? 'on' : ''}" href="#/d/${d.id}/${ct}">${esc(d.fiche || (d.secteur === 'libre' ? 'Devis libre' : 'Opération à choisir'))} <span class="muted">${esc(d.ref)}</span></a>`).join('')}<button class="opchip add" type="button" id="siteOpAdd">+ Nouveau devis sur ce site</button></div></div>`);
   const sb = $('#siteBar'); $$('#app .dstat, #app .trackwrap').forEach(x => sb.appendChild(x));
-  const st = $('#app .dstat'); if (st) st.style.marginTop = '10px';
+  const st = $('#app .dstat'); if (st) st.style.marginTop = 'var(--space-3)';
+  const dd = $('#delD'); if (dd) { sb.appendChild(dd); const ta = $('.tabact'); if (ta && !ta.children.length) ta.remove(); }
   $('#siteOpAdd').onclick = () => siteForm({ from: D.id, nom: siteNameOf(D), adresse: (D.travaux || {}).adresse || '', travaux: D.travaux });
   const nb = $('#cliNb'); if (nb) nb.textContent = ` (${sitesOf(group).length})`;
 }
@@ -159,7 +178,7 @@ renderDossier = function (tab) {
   if (head && !$('#cliNav')) (head.closest('.dhead') || head).insertAdjacentHTML('afterend', cliNav(lvl1 ? tab : 'sites'));
   if (lvl1 || empty) {
     // niveau client : pas d'étapes, de statut ni d'onglets de dossier
-    $$('#app .trackwrap, #app .dstat, #app .dhead .figs, #app nav.tabs, #mdTag').forEach(x => x.remove());
+    $$('#app .trackwrap, #app .dstat, #app .dhead .figs, #app nav.tabs, #app .tabact, #mdTag').forEach(x => x.remove());
     const meta = $('#app .dhead .meta'); if (meta) meta.innerHTML = `Fiche client${D.client.siren ? ', SIREN ' + esc(D.client.siren) : ''}${D.client.siege ? ', ' + esc(D.client.siege) : ''}`;
     if (tab === 'fiche') tabFiche(); else if (tab === 'sites') { $('#tab').innerHTML = '<p class="muted">Chargement des sites…</p>'; tabSites(); }
     sitesGroup().then(g => { const nb = $('#cliNb'); if (nb) nb.textContent = ` (${sitesOf(g).length})`; });
@@ -180,21 +199,26 @@ renderDossier = function (tab) {
     if (tab !== 'fiche') parts.push(`<a href="#/d/${mid}/sites">Sites</a>`);
     if (!lvl1) parts.push(`<span>${esc(siteNameOf(D))}</span>`, `<span>${esc(D.fiche || D.ref)}</span>`);
     const up = lvl1 ? (tab === 'sites' ? `#/d/${mid}/fiche` : '#/') : `#/d/${mid}/sites`;
-    back.outerHTML = `<div id="crumbs" class="small"><button type="button" class="btn s" id="crBack" title="Page précédente">← Retour</button><a class="btn s" href="${up}">${lvl1 ? (tab === 'sites' ? '↑ Fiche client' : '↑ Tous les dossiers') : '↑ Liste des sites'}</a><span class="crumbs">${parts.join(' <span class="muted">›</span> ')}</span></div>`;
+    back.outerHTML = `<div id="crumbs" class="small"><button type="button" class="btn s" id="crBack" title="Page précédente">Retour</button><a class="btn s" href="${up}">${lvl1 ? (tab === 'sites' ? 'Fiche client' : 'Tous les dossiers') : 'Liste des sites'}</a><span class="crumbs">${parts.join(' <span class="muted">›</span> ')}</span></div>`;
     $('#crBack').onclick = () => { if (history.length > 1) history.back(); else location.hash = up; };
   }
   sitesSync();
 };
 document.head.insertAdjacentHTML('beforeend', `<style>
-#siteHead .btn{margin-right:4px}
-.clinav{display:flex;gap:4px;margin:14px 0 6px;border-bottom:2px solid var(--color-line,#e5e7eb)}
-.clinav a{padding:10px 18px;font-weight:700;font-size:16px;color:var(--color-ink-2,#475569);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-2px}
-.clinav a.on{color:var(--color-ink,#0f172a);border-bottom-color:var(--color-accent,#84cc16)}
-#siteBar{margin:12px 0 4px;padding:12px 16px;border-radius:10px;background:var(--color-surface-2,#f1f5f9)}
-.opchip{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border-radius:999px;border:1px solid var(--color-line,#cbd5e1);background:#fff;font:inherit;font-size:14px;color:inherit;text-decoration:none;cursor:pointer}
-.opchip.on{border-color:var(--color-ink,#0f172a);font-weight:700}.opchip.add{border-style:dashed}
-.site-b{margin-bottom:14px}
-#crumbs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}#crumbs .crumbs{margin-left:6px;color:var(--color-ink-2,#475569)}#crumbs .crumbs a{color:inherit}
+#siteHead .btn{margin-right:var(--space-1)}
+.clinav{display:flex;gap:var(--space-1);margin:var(--space-4) 0 var(--space-2);border-bottom:1px solid var(--color-rule)}
+.clinav a{padding:var(--space-3) var(--space-4) var(--space-2);font-weight:700;font-size:16px;color:var(--color-muted);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.clinav a:hover{color:var(--color-ink)}
+.clinav a.on{color:var(--color-ink);border-bottom-color:var(--color-green)}
+#siteBar{position:relative;margin:var(--space-4) 0 var(--space-1);padding:var(--space-4) var(--space-5);border:1px solid var(--color-rule);border-left:4px solid var(--color-brand);border-radius:var(--r);background:var(--color-surface)}
+#siteBar>.delbtn{position:absolute;top:var(--space-4);right:var(--space-4)}
+#siteBar .sbname{font-size:18px;font-weight:750;font-variation-settings:"wdth" 112;color:var(--color-ink)}
+.opchip{display:inline-flex;gap:var(--space-2);align-items:center;min-height:32px;padding:var(--space-1) var(--space-3);border-radius:99px;border:1px solid var(--color-field);background:var(--color-surface);font:inherit;font-size:13.5px;font-weight:600;color:var(--color-ink-2);text-decoration:none;cursor:pointer;white-space:nowrap}
+.opchip:hover{border-color:var(--color-brand);color:var(--color-brand)}
+.opchip.on{border-color:var(--color-brand);background:var(--color-brand-soft);color:var(--color-brand);font-weight:700}
+.opchip.add{border-style:dashed;color:var(--color-muted)}
+.site-b{margin-bottom:var(--space-4)}
+#crumbs{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-2)}#crumbs .crumbs{margin-left:var(--space-2);color:var(--color-muted)}#crumbs .crumbs a{color:var(--color-ink-2)}
 </style>`);
 
 // Coordonnées de la carte, du cadastre, de la BDNB et du QPV : toujours celles de l'adresse du site, jamais celles du siège.
@@ -323,7 +347,7 @@ function homeActions() {
     const mid = d.groupe || d.id;
     const sub = tr.querySelector('td .small.muted'); if (sub && d.batiment && !tr.classList.contains('site-row')) sub.insertAdjacentText('beforeend', ', ' + d.batiment);
     const td = tr.lastElementChild;
-    td.insertAdjacentHTML('beforeend', `<span class="hact" style="display:inline-flex;gap:4px;margin-left:6px;white-space:nowrap">
+    td.insertAdjacentHTML('beforeend', `<span class="hact">
       <a class="btn s" href="#/d/${mid}/fiche" title="Modifier la fiche client">Modifier</a>
       ${typeof isAdm === 'function' && isAdm() ? `<button class="btn s d" type="button" data-hdel="${esc(id)}" title="${d.groupe ? 'Supprimer ce dossier de site' : 'Supprimer ce dossier'}">Supprimer</button>` : ''}</span>`);
   });
@@ -370,9 +394,10 @@ function homeTree() {
   $$('#rows tr.grp').forEach(g => { const n = g.nextElementSibling; if (!n || n.classList.contains('grp')) g.remove(); });
 }
 document.head.insertAdjacentHTML('beforeend', `<style>
-#rows tr.site-row td:first-child{padding-left:34px}
-#rows tr.site-row td{background:var(--color-surface-2,#f8fafc);font-size:.95em}
-#rows tr.cli-row td{border-top:2px solid var(--color-line,#e2e8f0)}
+#rows tr.site-row td:first-child{padding-left:var(--space-8)}
+.hact{display:inline-flex;flex-wrap:wrap;gap:var(--space-1);margin-left:var(--space-2);justify-content:flex-end;vertical-align:middle}
+#rows tr.site-row td{background:var(--color-paper);font-size:.95em}
+#rows tr.cli-row td{border-top:2px solid var(--color-rule)}
 </style>`);
 
 // ---------- Corbeille : sélection multiple, restaurer ou effacer en lot ----------

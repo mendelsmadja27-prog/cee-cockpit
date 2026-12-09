@@ -45,6 +45,6 @@
     if (a.closest('a,button')) return;
     go(a.getAttribute('title') && !/^Cliquer/.test(a.title) ? a.title + ' ' + a.textContent : (a.closest('tr,li') && a.matches('.pill') ? a.closest('tr,li').textContent : a.textContent).trim(), a.matches('.warn,.bad,.w,.b'));
   });
-  document.head.insertAdjacentHTML('beforeend', '<style>#app .alert,#app .pill.b,#app .pill.w{cursor:pointer}#app .alert:hover,#app .pill.b:hover,#app .pill.w:hover{filter:brightness(.97);text-decoration:underline;text-decoration-thickness:1px}.flash-field{outline:3px solid #d99a20;outline-offset:3px;border-radius:6px}</style>');
+  document.head.insertAdjacentHTML('beforeend', '<style>#app .alert,#app .pill.b,#app .pill.w{cursor:pointer}#app .alert:hover,#app .pill.b:hover,#app .pill.w:hover{filter:brightness(.97);text-decoration:underline;text-decoration-thickness:1px}.flash-field{outline:3px solid var(--color-warn-mark);outline-offset:3px;border-radius:6px}</style>');
   new MutationObserver(() => $$('#app .alert:not([title]), #app .pill.b:not([title]), #app .pill.w:not([title])').forEach(a => a.title = 'Cliquer pour aller à l\'endroit concerné')).observe(document.getElementById('app'), { childList: true, subtree: true });
 })();

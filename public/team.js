@@ -105,7 +105,8 @@ renderDossier = function (tab) {
     (sv || nav.lastElementChild).insertAdjacentElement('afterend', a);
   }
   if (isAdm() && nav) {
-    nav.insertAdjacentHTML('beforeend', '<button class="btn s d delbtn" id="delD" type="button">Mettre à la corbeille</button>');
+    const sh = document.getElementById('siteHead'), btn = '<button class="btn s d delbtn" id="delD" type="button">Mettre à la corbeille</button>';
+    if (sh) sh.insertAdjacentHTML('beforeend', btn); else nav.insertAdjacentHTML('afterend', '<div class="tabact">' + btn + '</div>');
     $('#delD').onclick = delDossier;
   }
   if (isT) tabTaches();

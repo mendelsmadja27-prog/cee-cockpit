@@ -105,20 +105,20 @@ renderDossier = function (tab) { _dossierRes(tab); if (D && tab === 'client') tr
 if (typeof qpvBind === 'function') { const _qb = qpvBind; qpvBind = function (d) { _qb(d); resMapDraw(d); }; }
 function resMapDraw(d) {
   const map = window.QPV_MAP, C = RES_CACHE[resKey(d.travaux)], t = d.travaux || {}; if (!map || !C) return;
-  if (C.postes && C.postes.postes) C.postes.postes.slice(0, 4).forEach(p => L.circleMarker([p.lat, p.lon], { radius: 5, color: '#fff', weight: 1, fillColor: '#ea580c', fillOpacity: 1 }).bindTooltip(`Poste ${p.grd} à ${p.distance} m`).addTo(map));
+  if (C.postes && C.postes.postes) C.postes.postes.slice(0, 4).forEach(p => L.circleMarker([p.lat, p.lon], { radius: 5, color: tok('color-surface'), weight: 1, fillColor: tok('color-map-post'), fillOpacity: 1 }).bindTooltip(`Poste ${p.grd} à ${p.distance} m`).addTo(map));
   const rl = (C.carte || {}).reseaux || []; if (!rl.length) return;
   const grp = L.featureGroup().addTo(map);
   rl.forEach((x, i) => (x.lines || []).forEach(l => {
     const lab = `${x.nom || 'Réseau de chaleur'} : ${x.distance < 1000 ? x.distance + ' m' : fnum(x.distance / 1000, 1) + ' km'}${x.gest ? ', ' + x.gest : ''}`;
-    if (l.length === 1) L.circle([l[0][1], l[0][0]], { radius: 250, color: '#16a34a', weight: 2, dashArray: '4 4', fillOpacity: 0.08 }).bindTooltip(lab + ' (tracé non disponible)').addTo(grp);
-    else L.polyline(l.map(c => [c[1], c[0]]), { color: x.classe ? '#14532d' : '#22c55e', weight: i === 0 ? 4 : 3, opacity: 0.9 }).bindTooltip(lab).addTo(grp);
+    if (l.length === 1) L.circle([l[0][1], l[0][0]], { radius: 250, color: tok('color-map-heat'), weight: 2, dashArray: '4 4', fillOpacity: 0.08 }).bindTooltip(lab + ' (tracé non disponible)').addTo(grp);
+    else L.polyline(l.map(c => [c[1], c[0]]), { color: x.classe ? tok('color-map-heat-2') : tok('color-map-heat'), weight: i === 0 ? 4 : 3, opacity: 0.9 }).bindTooltip(lab).addTo(grp);
   }));
   const n = rl[0];
   if (n && n.distance <= 3000 && t.lat) { try { map.fitBounds(L.latLngBounds([[t.lat, t.lon]]).extend(grp.getBounds().isValid() && n.distance < 1500 ? grp.getBounds() : [t.lat, t.lon]).pad(0.1), { maxZoom: 16 }); } catch (_) { } }
   const leg = L.control({ position: 'topright' });
-  leg.onAdd = () => { const el = L.DomUtil.create('div'); el.style.cssText = 'background:#fff;padding:8px 10px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:12px;line-height:1.45;max-width:260px';
+  leg.onAdd = () => { const el = L.DomUtil.create('div'); el.className = 'maplg';
     el.innerHTML = `<b>Réseau de chaleur le plus proche</b><br>${esc(n.nom || '–')}<br>à <b>${n.distance < 1000 ? n.distance + ' m' : fnum(n.distance / 1000, 1) + ' km'}</b>${n.gest ? ', ' + esc(n.gest) : ''}${n.enr != null ? '<br>EnR&amp;R : ' + fnum(n.enr, 1) + ' %' : ''}
-      <div style="margin-top:4px"><span style="display:inline-block;width:16px;height:3px;background:#14532d;vertical-align:middle"></span> classé <span style="display:inline-block;width:16px;height:3px;background:#22c55e;vertical-align:middle;margin-left:6px"></span> non classé</div>`; return el; };
+      <div style="margin-top:4px"><span style="display:inline-block;width:16px;height:3px;background:var(--color-map-heat-2);vertical-align:middle"></span> classé <span style="display:inline-block;width:16px;height:3px;background:var(--color-map-heat);vertical-align:middle;margin-left:6px"></span> non classé</div>`; return el; };
   leg.addTo(map);
 }
 

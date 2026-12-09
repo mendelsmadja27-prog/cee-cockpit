@@ -26,8 +26,8 @@
     if (t.lat) cad();
     const card = document.createElement('div'); card.className = 'card'; card.id = 'cadCard';
     card.innerHTML = `<div class="row"><h2 style="flex:1">Cadastre et bâtiments</h2>${t.lat ? `<button class="btn s" id="cadReload">Actualiser</button><a class="btn s" href="/map.html?d=${encodeURIComponent(D.id)}" target="_blank">Plan de situation (impression)</a>` : ''}</div>
-      ${t.lat ? `<p class="sub">Vue aérienne IGN. Clique sur un bâtiment pour l'ajouter ou le retirer du dossier. <b style="color:#e11d48">Rouge</b> : bâtiments retenus · <b style="color:#ca8a04">jaune</b> : parcelles cadastrales correspondantes · blanc : autres bâtiments.</p>
-      <div id="cadMap" style="height:460px;border-radius:8px;border:1px solid var(--line);background:#dfe6ec"></div><div id="cadInfo" style="margin-top:10px"><p class="muted small">Chargement du cadastre…</p></div>`
+      ${t.lat ? `<p class="sub">Vue aérienne IGN. Clique sur un bâtiment pour l'ajouter ou le retirer du dossier. <span class="sw" style="background:var(--color-map-sel)"></span> <b>Rouge</b> : bâtiments retenus · <span class="sw" style="background:var(--color-map-cad)"></span> <b>jaune</b> : parcelles cadastrales correspondantes · blanc : autres bâtiments.</p>
+      <div id="cadMap" style="height:460px;border-radius:8px;border:1px solid var(--line);background:var(--color-rule)"></div><div id="cadInfo" style="margin-top:10px"><p class="muted small">Chargement du cadastre…</p></div>`
       : '<p class="muted">Renseigne l\'adresse des travaux (recherche ci-dessus) pour afficher la parcelle et les bâtiments.</p>'}`;
     if (t.lat) two.parentNode.insertBefore(card, two); else { const col = two.firstElementChild; col.insertBefore(card, col.children[2] || null); }
     if (!t.lat) return;
@@ -86,15 +86,15 @@
   function draw() {
     if (!MAP || !document.getElementById('cadMap')) return;
     const c = cad(); LAYER.clearLayers(); const sel = new Set(c.sel); const bounds = [];
-    (c.parcelles || []).forEach(p => { const lyr = L.polygon(ll(p.polys), { color: '#facc15', weight: 3, dashArray: '6 4', fill: false, interactive: false }).addTo(LAYER); lyr.bindTooltip(`Parcelle ${ref(p)} · ${m2(p.contenance)}`, { sticky: true }); bounds.push(lyr.getBounds()); });
+    (c.parcelles || []).forEach(p => { const lyr = L.polygon(ll(p.polys), { color: tok('color-map-cad'), weight: 3, dashArray: '6 4', fill: false, interactive: false }).addTo(LAYER); lyr.bindTooltip(`Parcelle ${ref(p)} · ${m2(p.contenance)}`, { sticky: true }); bounds.push(lyr.getBounds()); });
     CACHE.bats.forEach(b => {
       const on = sel.has(b.id);
-      const lyr = L.polygon(ll(b.polys), on ? { color: '#e11d48', weight: 3, fillColor: '#e11d48', fillOpacity: 0.28 } : { color: '#ffffff', weight: 1.2, fillColor: '#ffffff', fillOpacity: 0.08 }).addTo(LAYER);
+      const lyr = L.polygon(ll(b.polys), on ? { color: tok('color-map-sel'), weight: 3, fillColor: tok('color-map-sel'), fillOpacity: 0.28 } : { color: tok('color-surface'), weight: 1.2, fillColor: tok('color-surface'), fillOpacity: 0.08 }).addTo(LAYER);
       lyr.bindTooltip(`${esc(b.usage || b.nature || 'Bâtiment')} · emprise ${m2(b.emprise)}${b.hFaitage ? ' · H faîtage ≈ ' + CEE.fnum(b.hFaitage, 1) + ' m' : ''}${b.hauteur ? ' · H BD TOPO ' + CEE.fnum(b.hauteur, 1) + ' m' : ''}<br><i>${on ? 'cliquer pour retirer' : 'cliquer pour ajouter'}</i>`, { sticky: true });
       lyr.on('click', () => toggle(b.id));
       if (on) bounds.push(lyr.getBounds());
     });
-    L.circleMarker([D.travaux.lat, D.travaux.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1 }).bindTooltip('Adresse des travaux').addTo(LAYER);
+    L.circleMarker([D.travaux.lat, D.travaux.lon], { radius: 6, color: tok('color-surface'), weight: 2, fillColor: tok('color-map-a'), fillOpacity: 1 }).bindTooltip('Adresse des travaux').addTo(LAYER);
     if (!fitted && bounds.length) { let b = bounds[0]; bounds.slice(1).forEach(x => b = b.extend(x)); MAP.fitBounds(b.pad(0.25), { maxZoom: 19 }); fitted = true; }
     info();
   }

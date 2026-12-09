@@ -117,9 +117,9 @@ function qpvBind(d) {
   if (m && window.L) {
     const map = L.map(m, { zoomControl: true, attributionControl: false, scrollWheelZoom: false }); window.QPV_MAP = map;
     L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxZoom: 19 }).addTo(map);
-    L.circleMarker([t.lat, t.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1 }).bindTooltip('Adresse des travaux').addTo(map);
+    L.circleMarker([t.lat, t.lon], { radius: 6, color: tok('color-surface'), weight: 2, fillColor: tok('color-map-a'), fillOpacity: 1 }).bindTooltip('Adresse des travaux').addTo(map);
     if (polys) {
-      const g = L.geoJSON({ type: 'MultiPolygon', coordinates: polys }, { style: { color: '#7c3aed', weight: 2, fillOpacity: 0.15 } }).bindTooltip('QPV ' + ((t.qpv.dans ? t.qpv.nom : (t.qpv.proche || {}).nom) || '')).addTo(map);
+      const g = L.geoJSON({ type: 'MultiPolygon', coordinates: polys }, { style: { color: tok('color-qpv'), weight: 2, fillOpacity: 0.15 } }).bindTooltip('QPV ' + ((t.qpv.dans ? t.qpv.nom : (t.qpv.proche || {}).nom) || '')).addTo(map);
       map.fitBounds(g.getBounds().extend([t.lat, t.lon]), { padding: [16, 16], maxZoom: 17 });
     } else map.setView([t.lat, t.lon], 15);
   }

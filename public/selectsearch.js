@@ -6,16 +6,16 @@
   const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const css = document.createElement('style');
   css.textContent = `
-  .ssPop{position:fixed;z-index:9999;background:var(--color-surface,#fff);border:1px solid var(--color-rule,#cdd6df);border-radius:10px;box-shadow:0 12px 32px rgba(15,42,67,.18);display:flex;flex-direction:column;overflow:hidden;font-size:14px}
-  .ssPop input{margin:8px;padding:8px 10px;border:1px solid var(--color-rule,#cdd6df);border-radius:8px;font:inherit;outline:none}
-  .ssPop input:focus-visible{border-color:var(--color-brand,#1f6fb5);box-shadow:0 0 0 3px rgba(31,111,181,.18)}
+  .ssPop{position:fixed;z-index:9999;background:var(--color-surface);border:1px solid var(--color-rule);border-radius:10px;box-shadow:var(--shadow-pop);display:flex;flex-direction:column;overflow:hidden;font-size:14px}
+  .ssPop input{margin:8px;padding:8px 10px;border:1px solid var(--color-rule);border-radius:8px;font:inherit;outline:none}
+  .ssPop input:focus-visible{border-color:var(--color-brand);box-shadow:0 0 0 3px var(--color-brand-ring)}
   .ssPop ul{list-style:none;margin:0;padding:0 0 6px;overflow-y:auto;overscroll-behavior:contain}
   .ssPop li{padding:7px 12px;cursor:pointer;line-height:1.3}
-  .ssPop li.g{font-size:12px;color:var(--color-muted,#6b7c8d);padding:8px 12px 3px;cursor:default}
-  .ssPop li.on{background:var(--color-brand-soft,#e6f0fa)}
+  .ssPop li.g{font-size:12px;color:var(--color-muted);padding:8px 12px 3px;cursor:default}
+  .ssPop li.on{background:var(--color-brand-soft)}
   .ssPop li.sel{font-weight:650}
   .ssPop li.dis{opacity:.45;cursor:default}
-  .ssPop .vide{padding:8px 12px;color:var(--color-muted,#6b7c8d)}
+  .ssPop .vide{padding:8px 12px;color:var(--color-muted)}
   .ssPop b{font-weight:700;text-decoration:underline;text-underline-offset:2px}
   @media (prefers-reduced-motion:no-preference){.ssPop{animation:ssIn .12s ease-out}@keyframes ssIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}}`;
   document.head.appendChild(css);

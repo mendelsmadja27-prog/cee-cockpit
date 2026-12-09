@@ -45,7 +45,7 @@ ctrlHtml = function (c) {
 };
 (function () {
   const st = document.createElement('style');
-  st.textContent = '.ctrlx>summary{cursor:pointer;list-style:none}.ctrlx>summary::-webkit-details-marker{display:none}.ctrlx>summary::before{content:"▸";display:inline-block;width:1em;transition:transform .15s}.ctrlx[open]>summary::before{transform:rotate(90deg)}.ctrlx .btn{margin-top:4px}.flash-field{outline:3px solid var(--warn,#c80);outline-offset:2px;border-radius:6px}@media (prefers-reduced-motion:reduce){.ctrlx>summary::before{transition:none}}';
+  st.textContent = '.ctrlx>summary{cursor:pointer;list-style:none}.ctrlx>summary::-webkit-details-marker{display:none}.ctrlx>summary::before{content:"▸";display:inline-block;width:1em;transition:transform .15s}.ctrlx[open]>summary::before{transform:rotate(90deg)}.ctrlx .btn{margin-top:4px}.flash-field{outline:3px solid var(--color-warn);outline-offset:2px;border-radius:6px}@media (prefers-reduced-motion:reduce){.ctrlx>summary::before{transition:none}}';
   document.head.appendChild(st);
   const focusField = (field, tries = 0) => {
     const el = field && document.querySelector(`[data-b="${CSS.escape(field)}"]`);

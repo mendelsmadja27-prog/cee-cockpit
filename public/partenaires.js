@@ -67,7 +67,7 @@
         <td><input type="date" data-rg="${i}.debut" value="${esc(r.debut || '')}"></td><td><input type="date" data-rg="${i}.fin" value="${esc(r.fin || '')}"> ${badge(r.fin)}</td><td>${docLink(r.url)}</td><td><button class="btn s" type="button" data-rgdel="${i}">Retirer</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">Aucune qualification RGE enregistrée.</p>'}
 
       <h3>Assurances</h3>
-      ${p.assur.map((a, i) => `<div class="grid g3" style="border-top:1px solid var(--line,#ddd);padding-top:8px;margin-top:8px">
+      ${p.assur.map((a, i) => `<div class="grid g3" style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px">
         <label class="f">Type<select data-as="${i}.type">${ASSUR.map(t => `<option value="${t[0]}" ${a.type === t[0] ? 'selected' : ''}>${t[1]}</option>`).join('')}</select></label>
         <label class="f">Assureur<input data-as="${i}.assureur" value="${esc(a.assureur || '')}"></label><label class="f">N° de police<input data-as="${i}.police" value="${esc(a.police || '')}"></label>
         <label class="f">Début<input type="date" data-as="${i}.debut" value="${esc(a.debut || '')}"></label><label class="f">Fin de validité ${badge(a.fin)}<input type="date" data-as="${i}.fin" value="${esc(a.fin || '')}"></label>
@@ -136,7 +136,7 @@
     ent.oninput = () => { clearTimeout(tmr); const q = ent.value.trim(); if (q.length < 3) { sug.innerHTML = ''; return; } tmr = setTimeout(async () => {
       try {
         const R = await lookup('entreprise', { q });
-        sug.innerHTML = R.map((e, i) => `<div class="small" style="padding:6px 0;border-bottom:1px solid var(--line,#eee);cursor:pointer" data-ent="${i}"><b>${esc(e.nom)}</b>, SIRET ${esc(e.siege.siret || '')}<br><span class="muted">${esc(e.siege.adresse || '')}${e.etat === 'F' ? ', entreprise fermée' : ''}</span></div>`).join('') || '<p class="small muted">Aucun résultat</p>';
+        sug.innerHTML = R.map((e, i) => `<div class="small" style="padding:6px 0;border-bottom:1px solid var(--line);cursor:pointer" data-ent="${i}"><b>${esc(e.nom)}</b>, SIRET ${esc(e.siege.siret || '')}<br><span class="muted">${esc(e.siege.adresse || '')}${e.etat === 'F' ? ', entreprise fermée' : ''}</span></div>`).join('') || '<p class="small muted">Aucun résultat</p>';
         $$('[data-ent]').forEach(d => d.onclick = () => { const e = R[+d.dataset.ent], s = e.siege || {};
           Object.assign(p, { nom: e.nom || p.nom, siret: s.siret || p.siret, adresse: s.adresse || p.adresse, cp: s.cp || p.cp, ville: s.ville || p.ville, naf: e.naf || p.naf, tva: e.tva || p.tva, dirigeants: e.dirigeants || p.dirigeants });
           save(); renderFiche(id); toast('Identité reprise de l\'annuaire des entreprises'); });

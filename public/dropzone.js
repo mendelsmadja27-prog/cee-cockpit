@@ -61,8 +61,8 @@
   document.addEventListener('DOMContentLoaded', () => scan());
   scan();
   document.head.insertAdjacentHTML('beforeend', `<style>
-    body.dz-on .${ZONE}{outline:2px dashed var(--color-accent,#84cc16);outline-offset:3px;border-radius:8px}
-    .${ZONE}.dz-over{outline:3px solid var(--color-accent,#84cc16)!important;background:color-mix(in srgb,var(--color-accent,#84cc16) 10%,transparent)}
+    body.dz-on .${ZONE}{outline:2px dashed var(--color-green,var(--green,currentColor));outline-offset:3px;border-radius:8px}
+    .${ZONE}.dz-over{outline:3px solid var(--color-green,var(--green,currentColor))!important;background:color-mix(in srgb,var(--color-green,var(--green,currentColor)) 10%,transparent)}
     .dz-hint{margin:8px 0 0}
   </style>`);
 })();
