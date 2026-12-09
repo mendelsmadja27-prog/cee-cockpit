@@ -78,7 +78,7 @@ async function groupAll(p, maxPages = 15) {
   }
   return out;
 }
-const AGG = ['siret_representant_legal__groupby', 'raison_sociale_representant_legal__groupby', 'commune_representant_legal__groupby', 'siret_representant_legal__count', 'nombre_lots_habitation__sum'];
+const AGG = ['siret_representant_legal__groupby', 'raison_sociale_representant_legal__groupby', 'commune_representant_legal__groupby', 'numero_immatriculation__count', 'nombre_lots_habitation__sum'];
 const withAgg = p => { const q = new URLSearchParams(p); AGG.forEach(k => q.set(k, '')); return q; };
 async function syndicsRank(q) {
   const { p, deps } = filters(q);
@@ -94,10 +94,10 @@ async function syndicsRank(q) {
     const a = c.agences[siret] = c.agences[siret] || { siret, ville: r.commune_representant_legal || '', nom: (r.raison_sociale_representant_legal || '').trim(), rech: 0, dep: 0 };
     return [c, a];
   };
-  inS.forEach(r => { const x = get(r); const n = +r.siret_representant_legal__count || 0; if (!x) { anonS += n; return; } x[0].rech.n += n; x[0].rech.lots += +r.nombre_lots_habitation__sum || 0; x[1].rech += n; });
-  inQ.forEach(r => { const x = get(r); if (x) x[0].rech.qpv += +r.siret_representant_legal__count || 0; });
+  inS.forEach(r => { const x = get(r); const n = +r.numero_immatriculation__count || 0; if (!x) { anonS += n; return; } x[0].rech.n += n; x[0].rech.lots += +r.nombre_lots_habitation__sum || 0; x[1].rech += n; });
+  inQ.forEach(r => { const x = get(r); if (x) x[0].rech.qpv += +r.numero_immatriculation__count || 0; });
   if (q.qpv === '1') C.forEach(c => { c.rech.qpv = c.rech.n; });
-  inD.forEach(r => { const x = get(r); const n = +r.siret_representant_legal__count || 0; if (!x) { anonD += n; return; } x[0].dep.n += n; x[0].dep.lots += +r.nombre_lots_habitation__sum || 0; x[1].dep += n; });
+  inD.forEach(r => { const x = get(r); const n = +r.numero_immatriculation__count || 0; if (!x) { anonD += n; return; } x[0].dep.n += n; x[0].dep.lots += +r.nombre_lots_habitation__sum || 0; x[1].dep += n; });
   let list = [...C.values()];
   list.forEach(c => { const ag = Object.values(c.agences).sort((x, y) => y.dep - x.dep); c.agences = ag; c.nom = (ag.find(a => a.rech) || ag[0] || {}).nom || c.nom; c.ville = (ag.find(a => a.rech) || ag[0] || {}).ville || ''; });
   // total en France pour les syndics les plus présents (dans la recherche ou le département)
