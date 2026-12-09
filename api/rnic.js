@@ -48,6 +48,24 @@ function filters(q) {
   return { p, deps };
 }
 
+// fiche officielle d'un syndic (API Recherche d'entreprises, gratuite, sans clé) : siège, établissement, dirigeants
+const SYN = new Map();
+async function syndicInfo(siret, nom) {
+  const k = siret || nom; if (SYN.has(k)) return SYN.get(k);
+  const r = await fetch('https://recherche-entreprises.api.gouv.fr/search?' + new URLSearchParams({ q: siret || nom, per_page: '1' }));
+  if (!r.ok) throw new Error('Annuaire des entreprises indisponible (' + r.status + ')');
+  const e = ((await r.json()).results || [])[0]; if (!e) return null;
+  const S = e.siege || {}, m = (e.matching_etablissements || []).find(x => x.siret === siret) || null;
+  const out = {
+    nom: e.nom_complet || e.nom_raison_sociale, siren: e.siren, ferme: e.etat_administratif === 'C',
+    siege: { siret: S.siret, adresse: S.adresse, lat: +S.latitude || null, lon: +S.longitude || null },
+    etab: m && m.siret !== S.siret ? { siret: m.siret, adresse: m.adresse, ferme: m.etat_administratif === 'F' } : null,
+    dirigeants: (e.dirigeants || []).slice(0, 6).map(d => ({ nom: d.type_dirigeant === 'personne morale' ? d.denomination : [d.prenoms, d.nom].filter(Boolean).join(' '), qualite: d.qualite || '' })),
+    effectif: e.tranche_effectif_salarie || '', creation: e.date_creation || '', etabOuverts: e.nombre_etablissements_ouverts || 0
+  };
+  SYN.set(k, out); return out;
+}
+
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 export default async function handler(req, res) {
   let me; try { me = await auth(req); } catch (e) { return send(res, 503, { error: errMsg(e) }); } if (!me) return send(res, 401, { error: 'Accès refusé' });
@@ -82,6 +100,22 @@ export default async function handler(req, res) {
       let periodes = [];
       try { const pp = new URLSearchParams(); pp.set(f.deps.length > 1 ? 'code_officiel_departement__in' : 'code_officiel_departement__exact', f.deps.join(',')); pp.set('periode_construction__groupby', ''); pp.set('periode_construction__count', ''); pp.set('page_size', '50'); periodes = ((await tab(pp)).data || []).map(x => x.periode_construction).filter(Boolean).sort(); } catch (_) { }
       return send(res, 200, { total: txt ? rows.length : total, affiches: rows.length, rows, syndics: Object.values(sy).sort((x, y) => y.n - x.n).slice(0, 50), periodes, direct: true });
+    }
+    if (a === 'syndic') {
+      const siret = String(req.query.siret || '').replace(/\D/g, ''), nom = String(req.query.nom || '').trim();
+      if (!/^\d{14}$/.test(siret) && nom.length < 3) return send(res, 400, { error: 'SIRET ou nom du syndic manquant' });
+      return send(res, 200, (await syndicInfo(/^\d{14}$/.test(siret) ? siret : '', nom)) || {});
+    }
+    // carnet de contacts de l'équipe (syndics et conseils syndicaux), clé : SIREN du syndic ou « copro:<immatriculation> »
+    if (a === 'contacts') return send(res, 200, (await loadJSON('syndic-contacts')) || { items: {} });
+    if (a === 'contacts-save') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const key = String(body.key || '').slice(0, 60); if (!/^(\d{9}|copro:[A-Z0-9]{5,15}|nom:.{2,60})$/.test(key)) return send(res, 400, { error: 'Contact sans identifiant' });
+      const cur = (await loadJSON('syndic-contacts')) || { items: {} };
+      const keep = ['interlocuteur', 'fonction', 'tel', 'tel2', 'email', 'web', 'notes', 'nom'];
+      const c = {}; keep.forEach(k => { if (body.data && body.data[k] != null) c[k] = String(body.data[k]).slice(0, k === 'notes' ? 2000 : 200).trim(); });
+      cur.items[key] = Object.assign({}, cur.items[key] || {}, c, { maj: new Date().toISOString(), majPar: me.nom || '' });
+      await saveJSON('syndic-contacts', cur); return send(res, 200, cur);
     }
     if (a === 'prospects') return send(res, 200, (await loadJSON('prospects')) || { items: [] });
     if (a === 'prospects-save') {
