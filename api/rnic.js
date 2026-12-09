@@ -124,25 +124,34 @@ function adrKey(adr) {
 const ENER = v => { const x = String(v || '').toLowerCase(); return /gaz naturel/.test(x) ? 'gaz' : /lectric/.test(x) ? 'elec' : /seau|urbain/.test(x) ? 'rcu' : /fioul/.test(x) ? 'fioul' : /bois/.test(x) ? 'bois' : /gpl|propane|butane/.test(x) ? 'gpl' : x ? 'autre' : ''; };
 const INST = v => /mixte/i.test(v || '') ? 'mixte' : /collectif/i.test(v || '') ? 'collectif' : /individuel/i.test(v || '') ? 'individuel' : '';
 const DPEC = new Map();
-async function dpeCp(cp) {
-  const c = DPEC.get(cp); if (c && Date.now() - c.t < 6 * 3600e3) return c.m;
-  const u = DPE + '?' + new URLSearchParams({ field: 'nom_rue_ban;numero_voie_ban;type_energie_principale_chauffage;type_installation_chauffage', agg_size: '1000;600;10;5', size: '0', qs: `code_postal_ban:${cp} AND type_batiment:(appartement OR immeuble)` });
+// une requête agrégée pour plusieurs codes postaux (limite le nombre d'appels à l'ADEME)
+async function dpeCps(cps) {
+  const out = {}, todo = [];
+  cps.forEach(cp => { const c = DPEC.get(cp); if (c && Date.now() - c.t < 6 * 3600e3) out[cp] = c.m; else todo.push(cp); });
+  if (!todo.length) return out;
+  const u = DPE + '?' + new URLSearchParams({ field: 'code_postal_ban;nom_rue_ban;numero_voie_ban;type_energie_principale_chauffage;type_installation_chauffage', agg_size: `${todo.length};1000;600;10;5`, size: '0', qs: `code_postal_ban:(${todo.join(' OR ')}) AND type_batiment:(appartement OR immeuble)` });
   let r = await fetch(u);
-  for (let k = 0; k < 2 && !r.ok && (r.status === 429 || r.status >= 500); k++) { await new Promise(z => setTimeout(z, 800 * (k + 1))); r = await fetch(u); }
-  if (!r.ok) throw new Error('DPE ADEME ' + r.status);
-  const j = await r.json(), m = new Map();
-  (j.aggs || []).forEach(st => { const sk = streetKey(st.value);
-    (st.aggs || []).forEach(nu => { const k = String(parseInt(nu.value, 10)) + '|' + sk; const o = m.get(k) || { e: {}, i: {}, n: 0 };
-      (nu.aggs || []).forEach(en => { const e = ENER(en.value); (en.aggs || []).forEach(ins => { const i = INST(ins.value), n = +ins.total || 0; o.n += n; if (e) o.e[e] = (o.e[e] || 0) + n; if (i) o.i[i] = (o.i[i] || 0) + n; }); });
-      m.set(k, o); }); });
-  DPEC.set(cp, { t: Date.now(), m }); return m;
+  for (let k = 0; k < 2 && !r.ok && (r.status === 429 || r.status >= 500); k++) { await new Promise(z => setTimeout(z, Math.min(5000, 1000 * (+r.headers.get('retry-after') || (k + 1))))); r = await fetch(u); }
+  if (!r.ok) throw new Error('DPE ADEME ' + r.status + (r.status === 429 ? ' (trop de demandes, réessayez dans une minute)' : ''));
+  const j = await r.json();
+  (j.aggs || []).forEach(c => {
+    const m = new Map();
+    (c.aggs || []).forEach(st => { const sk = streetKey(st.value);
+      (st.aggs || []).forEach(nu => { const k = String(parseInt(nu.value, 10)) + '|' + sk; const o = m.get(k) || { e: {}, i: {}, n: 0 };
+        (nu.aggs || []).forEach(en => { const e = ENER(en.value); (en.aggs || []).forEach(ins => { const i = INST(ins.value), n = +ins.total || 0; o.n += n; if (e) o.e[e] = (o.e[e] || 0) + n; if (i) o.i[i] = (o.i[i] || 0) + n; }); });
+        m.set(k, o); }); });
+    DPEC.set(String(c.value), { t: Date.now(), m }); out[String(c.value)] = m;
+  });
+  todo.forEach(cp => { if (!out[cp]) { const m = new Map(); DPEC.set(cp, { t: Date.now(), m }); out[cp] = m; } });
+  return out;
 }
 const top1 = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0] || [];
 async function energies(rows) {
   const byCp = {}; rows.forEach(r => { if (/^\d{5}$/.test(r.cp || '')) (byCp[r.cp] = byCp[r.cp] || []).push(r); });
   const cps = Object.keys(byCp).sort((a, b) => byCp[b].length - byCp[a].length).slice(0, 45);
-  const maps = {};
-  for (let i = 0; i < cps.length; i += 4) await Promise.all(cps.slice(i, i + 4).map(async cp => { try { maps[cp] = await dpeCp(cp); } catch (e) { console.log('dpe', cp, e.message); } }));
+  const maps = {}; let err = '';
+  const groups = []; for (let i = 0; i < cps.length; i += 6) groups.push(cps.slice(i, i + 6));
+  for (let i = 0; i < groups.length; i += 2) await Promise.all(groups.slice(i, i + 2).map(async g => { try { Object.assign(maps, await dpeCps(g)); } catch (e) { err = e.message; } }));
   const out = {};
   rows.forEach(r => {
     const m = maps[r.cp]; if (!m) return;
@@ -150,7 +159,7 @@ async function energies(rows) {
     const [e, ne] = top1(o.e), [i] = top1(o.i);
     out[r.id] = { e: e || '', part: ne && o.n ? Math.round(100 * ne / o.n) : 0, inst: i || '', n: o.n, detail: o.e };
   });
-  return { energies: out, cps: cps.length, cpsTotal: Object.keys(byCp).length };
+  return { energies: out, cps: Object.keys(maps).length, cpsTotal: Object.keys(byCp).length, erreur: err || undefined };
 }
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');

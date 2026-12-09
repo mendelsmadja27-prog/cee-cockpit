@@ -152,7 +152,7 @@ function prResults() {
   $('#prRes').innerHTML = `<div class="card" id="prSyn"></div><div class="card"><div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><h2 style="flex:1;margin:0">${enF && EN ? `${fnum(rows.length)} copropriété${rows.length > 1 ? 's' : ''} ${esc(enLbl)} <span class="small muted" style="font-weight:400">sur les ${fnum(all.length)} plus grandes de la recherche (${fnum(R.total)} au total)</span>` : `${fnum(R.total)} copropriété${R.total > 1 ? 's' : ''}${R.total > all.length ? ` (les ${fnum(all.length)} plus grandes affichées)` : ''}`}</h2>
       <span class="pill i">${fnum(nq)} en QPV</span><span class="pill">${fnum(lots)} logements</span>
       <button class="btn s" type="button" id="prCsv">Exporter (CSV)</button></div>
-    ${!PR.en ? '<p class="small muted" style="margin:8px 0 0">Recherche de l\'énergie de chauffage dans les DPE de l\'ADEME…</p>' : PR.en.error ? `<p class="small" style="margin:8px 0 0">Énergie de chauffage indisponible : ${esc(PR.en.error)}</p>` : `<p class="small muted" style="margin:8px 0 0">Énergie de chauffage d'après les DPE de l'ADEME à la même adresse : trouvée pour ${fnum(all.filter(r => EN[r.id] && EN[r.id].n).length)} copropriétés sur ${fnum(all.length)}${PR.en.cps < PR.en.cpsTotal ? ` (les ${PR.en.cps} codes postaux les plus représentés sur ${PR.en.cpsTotal})` : ''}.</p>`}
+    ${!PR.en ? '<p class="small muted" style="margin:8px 0 0">Recherche de l\'énergie de chauffage dans les DPE de l\'ADEME…</p>' : PR.en.error ? `<p class="small" style="margin:8px 0 0">Énergie de chauffage indisponible : ${esc(PR.en.error)}</p>` : `<p class="small muted" style="margin:8px 0 0">Énergie de chauffage d'après les DPE de l'ADEME à la même adresse : trouvée pour ${fnum(all.filter(r => EN[r.id] && EN[r.id].n).length)} copropriétés sur ${fnum(all.length)}${PR.en.cps < PR.en.cpsTotal ? ` (${PR.en.cps} codes postaux analysés sur ${PR.en.cpsTotal})` : ''}.${PR.en.erreur ? ` <span style="color:var(--warn)">${esc(PR.en.erreur)}</span> <button class="btn s" type="button" id="prEnRetry" data-nogo="1">Relancer</button>` : ''}</p>`}
     <div id="prMap" style="height:340px;border-radius:8px;margin:10px 0"></div>
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><span class="small" id="prSelN">0 sélectionnée</span>
       <label class="small">Attribuer à <select id="prWho">${(PR.team || []).map(u => `<option value="${esc(u.id)}" ${u.id === (ME || {}).id ? 'selected' : ''}>${esc(u.nom)}</option>`).join('')}</select></label>
@@ -185,6 +185,7 @@ function prResults() {
     if (g.getLayers().length) map.fitBounds(g.getBounds().pad(0.05)); else map.setView([46.6, 2.4], 6);
   }
   upd();
+  const er = $('#prEnRetry'); if (er) er.onclick = () => { PR.en = null; prResults(); prEnLoad(); };
   prSynRender();
 }
 
