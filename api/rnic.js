@@ -127,7 +127,9 @@ const DPEC = new Map();
 async function dpeCp(cp) {
   const c = DPEC.get(cp); if (c && Date.now() - c.t < 6 * 3600e3) return c.m;
   const u = DPE + '?' + new URLSearchParams({ field: 'nom_rue_ban;numero_voie_ban;type_energie_principale_chauffage;type_installation_chauffage', agg_size: '1000;600;10;5', size: '0', qs: `code_postal_ban:${cp} AND type_batiment:(appartement OR immeuble)` });
-  const r = await fetch(u); if (!r.ok) throw new Error('DPE ADEME ' + r.status);
+  let r = await fetch(u);
+  for (let k = 0; k < 2 && !r.ok && (r.status === 429 || r.status >= 500); k++) { await new Promise(z => setTimeout(z, 800 * (k + 1))); r = await fetch(u); }
+  if (!r.ok) throw new Error('DPE ADEME ' + r.status);
   const j = await r.json(), m = new Map();
   (j.aggs || []).forEach(st => { const sk = streetKey(st.value);
     (st.aggs || []).forEach(nu => { const k = String(parseInt(nu.value, 10)) + '|' + sk; const o = m.get(k) || { e: {}, i: {}, n: 0 };
@@ -140,7 +142,7 @@ async function energies(rows) {
   const byCp = {}; rows.forEach(r => { if (/^\d{5}$/.test(r.cp || '')) (byCp[r.cp] = byCp[r.cp] || []).push(r); });
   const cps = Object.keys(byCp).sort((a, b) => byCp[b].length - byCp[a].length).slice(0, 45);
   const maps = {};
-  for (let i = 0; i < cps.length; i += 9) await Promise.all(cps.slice(i, i + 9).map(async cp => { try { maps[cp] = await dpeCp(cp); } catch (_) { } }));
+  for (let i = 0; i < cps.length; i += 4) await Promise.all(cps.slice(i, i + 4).map(async cp => { try { maps[cp] = await dpeCp(cp); } catch (e) { console.log('dpe', cp, e.message); } }));
   const out = {};
   rows.forEach(r => {
     const m = maps[r.cp]; if (!m) return;
