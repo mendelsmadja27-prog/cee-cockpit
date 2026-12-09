@@ -130,8 +130,8 @@ async function dpeCps(cps) {
   cps.forEach(cp => { const c = DPEC.get(cp); if (c && Date.now() - c.t < 6 * 3600e3) out[cp] = c.m; else todo.push(cp); });
   if (!todo.length) return out;
   const u = DPE + '?' + new URLSearchParams({ field: 'code_postal_ban;nom_rue_ban;numero_voie_ban;type_energie_principale_chauffage;type_installation_chauffage', agg_size: `${todo.length};1000;600;10;5`, size: '0', qs: `code_postal_ban:(${todo.join(' OR ')}) AND type_batiment:(appartement OR immeuble)` });
-  let r = await fetch(u);
-  for (let k = 0; k < 2 && !r.ok && (r.status === 429 || r.status >= 500); k++) { await new Promise(z => setTimeout(z, Math.min(5000, 1000 * (+r.headers.get('retry-after') || (k + 1))))); r = await fetch(u); }
+  let r = await fetch(u, { signal: AbortSignal.timeout(25000) });
+  for (let k = 0; k < 2 && !r.ok && (r.status === 429 || r.status >= 500); k++) { await new Promise(z => setTimeout(z, Math.min(5000, 1000 * (+r.headers.get('retry-after') || (k + 1))))); r = await fetch(u, { signal: AbortSignal.timeout(20000) }); }
   if (!r.ok) throw new Error('DPE ADEME ' + r.status + (r.status === 429 ? ' (trop de demandes, réessayez dans une minute)' : ''));
   const j = await r.json();
   (j.aggs || []).forEach(c => {
@@ -148,10 +148,10 @@ async function dpeCps(cps) {
 const top1 = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0] || [];
 async function energies(rows) {
   const byCp = {}; rows.forEach(r => { if (/^\d{5}$/.test(r.cp || '')) (byCp[r.cp] = byCp[r.cp] || []).push(r); });
-  const cps = Object.keys(byCp).sort((a, b) => byCp[b].length - byCp[a].length).slice(0, 45);
+  const cps = Object.keys(byCp).sort((a, b) => byCp[b].length - byCp[a].length).slice(0, 18);
   const maps = {}; let err = '';
   const groups = []; for (let i = 0; i < cps.length; i += 6) groups.push(cps.slice(i, i + 6));
-  for (let i = 0; i < groups.length; i += 2) await Promise.all(groups.slice(i, i + 2).map(async g => { try { Object.assign(maps, await dpeCps(g)); } catch (e) { err = e.message; } }));
+  await Promise.all(groups.map(async g => { try { Object.assign(maps, await dpeCps(g)); } catch (e) { err = e.message; } }));
   const out = {};
   rows.forEach(r => {
     const m = maps[r.cp]; if (!m) return;
