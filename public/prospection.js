@@ -48,9 +48,9 @@ function prSearchForm() {
       <label class="f">Recherche libre<input id="pfQ" value="${esc(f.q || '')}" placeholder="nom, rue…"></label>
     </div>
     <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="pfPdp" style="width:auto" ${f.pdp ? 'checked' : ''}> Seulement dans le périmètre de développement prioritaire d'un réseau de chaleur classé</label>
-    <div class="row" style="margin-top:10px;gap:8px"><button class="btn p" type="button" id="pfGo">Rechercher</button>${(ME || {}).role === 'admin' ? '<button class="btn s" type="button" id="pfBuild" title="Télécharge la dernière version du registre (environ 2 minutes, une fois par trimestre)">Charger ou mettre à jour le registre</button>' : ''}<span class="small muted" id="pfStep"></span></div></div>
+    <div class="row" style="margin-top:10px;gap:8px"><button class="btn p" type="button" id="pfGo">Rechercher</button><span class="small muted" id="pfStep"></span></div></div>
     <div id="prRes"></div>`;
-  prApi('info').then(i => { const el = $('#prInfo'); if (el && i.at) el.insertAdjacentHTML('beforeend', ` <b>Version chargée : ${esc(i.source || '')}, ${fnum(i.total)} copropriétés (chargée le ${new Date(i.at).toLocaleDateString('fr-FR')}).</b>`); else if (el) el.insertAdjacentHTML('beforeend', ' <b>Le registre n\'est pas encore chargé.</b>'); }).catch(() => { });
+  prApi('info').then(i => { const el = $('#prInfo'); if (el && i.total) el.insertAdjacentHTML('beforeend', ` <b>Interrogé en direct sur data.gouv.fr (mis à jour chaque jour) : ${fnum(i.total)} copropriétés.</b>`); }).catch(() => { });
   const go = async () => {
     Object.assign(PR.f, { dep: $('#pfDep').value.trim(), ville: $('#pfVille').value.trim(), cp: $('#pfCp').value.trim(), qpv: $('#pfQpv').value, lotsMin: $('#pfMin').value.trim(), lotsMax: $('#pfMax').value.trim(), syndType: $('#pfSt').value, synd: $('#pfSynd').value.trim(), periode: $('#pfPer').value, q: $('#pfQ').value.trim(), pdp: $('#pfPdp').checked ? '1' : '' });
     try { localStorage.setItem('pr-f', JSON.stringify(PR.f)); } catch (_) { }
@@ -60,11 +60,6 @@ function prSearchForm() {
     catch (e) { $('#pfStep').textContent = ''; toast(e.message); }
   };
   $('#pfGo').onclick = go; $$('#ptab .card input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
-  const b = $('#pfBuild'); if (b) b.onclick = async () => {
-    if (!confirm('Télécharger la dernière version du registre des copropriétés (environ 450 Mo, 1 à 3 minutes) ?')) return;
-    b.disabled = true; $('#pfStep').textContent = 'Chargement du registre, ne fermez pas la page…';
-    try { const r = await prApi('build'); toast(`Registre chargé : ${fnum(r.total)} copropriétés`); renderProspection(); } catch (e) { toast(e.message); b.disabled = false; $('#pfStep').textContent = ''; }
-  };
   if (PR.res) prResults();
 }
 

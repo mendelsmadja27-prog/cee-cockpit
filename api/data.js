@@ -1,4 +1,4 @@
-import { saveJSON, loadJSON, listLatest, removeKey, putFile, auth, hashKey, send, rid, validId } from './_lib.js';
+import { saveJSON, loadJSON, listLatest, removeKey, putFile, auth, hashKey, send, rid, validId, errMsg, hasRedis, redis, migrateBlobToRedis } from './_lib.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '4.5mb' } } };
 
@@ -27,13 +27,22 @@ function slim(me, d) {
 }
 
 export default async function handler(req, res) {
-  const me = await auth(req);
+  let me; try { me = await auth(req); } catch (e) { return send(res, 503, { error: errMsg(e) }); }
   if (!me) return send(res, 401, { error: 'Clé d\'accès invalide' });
   const a = req.query.action;
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const deny = () => send(res, 403, { error: 'Action réservée à un autre rôle' });
   try {
     if (a === 'ping') return send(res, 200, { ok: true, me });
+    if (a === 'storage') {
+      if (me.role !== 'admin') return deny();
+      let migrated = null; if (hasRedis()) { try { [migrated] = await redis([['GET', 'meta:migrated']]); } catch (_) { } }
+      return send(res, 200, { backend: hasRedis() ? 'redis' : 'blob', migrated });
+    }
+    if (a === 'migrate' && req.method === 'POST') {
+      if (me.role !== 'admin') return deny();
+      return send(res, 200, await migrateBlobToRedis());
+    }
 
     if (a === 'list') {
       if (!can(me, 'list')) return deny();
@@ -186,6 +195,6 @@ export default async function handler(req, res) {
     }
     return send(res, 400, { error: 'Action inconnue' });
   } catch (e) {
-    return send(res, 500, { error: String(e && e.message || e) });
+    return send(res, 500, { error: errMsg(e) });
   }
 }

@@ -14,10 +14,66 @@ async function listAll(prefix) {
   return out;
 }
 
+// ---- Stockage des données JSON ----
+// Si une base Redis (Upstash, via Vercel Marketplace) est branchée, les données y vivent :
+// quota gratuit très large et aucune opération Blob pour lire ou enregistrer un dossier.
+// Sinon, repli sur Vercel Blob (chaque lecture coûte un list(), quota Hobby de 2 000/mois).
+const R_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
+const R_TOK = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+export const hasRedis = () => !!(R_URL && R_TOK);
+export async function redis(cmds) {
+  const r = await fetch(R_URL.replace(/\/$/, '') + '/pipeline', { method: 'POST', headers: { Authorization: 'Bearer ' + R_TOK, 'Content-Type': 'application/json' }, body: JSON.stringify(cmds) });
+  if (!r.ok) throw new Error('Base Redis : ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  const out = await r.json();
+  const err = out.find(x => x && x.error); if (err) throw new Error('Base Redis : ' + err.error);
+  return out.map(x => x.result);
+}
+// « dossiers/abc » → collection « dossiers/ », id « abc » (pour lister une collection sans list())
+const coll = key => { const i = key.lastIndexOf('/'); return i > 0 ? [key.slice(0, i + 1), key.slice(i + 1)] : [null, key]; };
+
+// petit cache mémoire (même instance de fonction) pour les lectures répétées : utilisateurs, réglages
+const MEM = new Map(); const MEM_TTL = 20000;
+const MEMO = k => k === 'users' || k === 'settings' || k === 'rnic-index';
+const memGet = k => { const m = MEMO(k) && MEM.get(k); return m && Date.now() - m.t < MEM_TTL ? JSON.parse(m.v) : undefined; };
+const memSet = (k, v) => { if (MEMO(k)) MEM.set(k, { t: Date.now(), v: JSON.stringify(v) }); };
+
 export async function saveJSON(key, obj) {
+  if (hasRedis()) {
+    const [c, id] = coll(key); const cmds = [['SET', 'doc:' + key, JSON.stringify(obj)]];
+    if (c) cmds.push(['SADD', 'idx:' + c, id]);
+    await redis(cmds); memSet(key, obj); return key;
+  }
+  return blobSaveJSON(key, obj);
+}
+export async function loadJSON(key) {
+  const m = memGet(key); if (m !== undefined) return m;
+  if (hasRedis()) { const [v] = await redis([['GET', 'doc:' + key]]); const o = v ? JSON.parse(v) : null; memSet(key, o); return o; }
+  const o = await blobLoadJSON(key); memSet(key, o); return o;
+}
+export async function listLatest(prefix) {
+  if (hasRedis()) {
+    const [ids] = await redis([['SMEMBERS', 'idx:' + prefix]]);
+    if (!ids || !ids.length) return [];
+    const out = [];
+    for (let i = 0; i < ids.length; i += 200) {
+      const [vals] = await redis([['MGET', ...ids.slice(i, i + 200).map(id => 'doc:' + prefix + id)]]);
+      (vals || []).forEach(v => { if (v) { try { out.push(JSON.parse(v)); } catch (_) { } } });
+    }
+    return out;
+  }
+  return blobListLatest(prefix);
+}
+export async function removeKey(key) {
+  MEM.delete(key);
+  if (hasRedis()) { const [c, id] = coll(key); const cmds = [['DEL', 'doc:' + key]]; if (c) cmds.push(['SREM', 'idx:' + c, id]); await redis(cmds); return; }
+  const blobs = await listAll(key + '/');
+  if (blobs.length) await del(blobs.map(b => b.url));
+}
+
+// ---- Implémentation Blob (repli, et source de la migration) ----
+export async function blobSaveJSON(key, obj) {
   const path = `${key}/v-${String(Date.now()).padStart(15, '0')}-${rid(6)}.json`;
   const r = await put(path, JSON.stringify(obj), { access: 'public', addRandomSuffix: false, contentType: 'application/json', cacheControlMaxAge: 31536000 });
-  // purge des anciennes versions (on garde les 5 dernières)
   try {
     const blobs = (await listAll(key + '/')).filter(b => b.pathname.endsWith('.json')).sort((a, b) => a.pathname < b.pathname ? 1 : -1);
     const old = blobs.slice(5).map(b => b.url);
@@ -25,8 +81,7 @@ export async function saveJSON(key, obj) {
   } catch (e) { /* non bloquant */ }
   return r.url;
 }
-
-export async function loadJSON(key) {
+async function blobLoadJSON(key) {
   const blobs = (await listAll(key + '/')).filter(b => b.pathname.endsWith('.json'));
   if (!blobs.length) return null;
   blobs.sort((a, b) => a.pathname < b.pathname ? 1 : -1);
@@ -34,8 +89,7 @@ export async function loadJSON(key) {
   if (!r.ok) return null;
   return r.json();
 }
-
-export async function listLatest(prefix) {
+async function blobListLatest(prefix) {
   const blobs = (await listAll(prefix)).filter(b => b.pathname.endsWith('.json'));
   const latest = {};
   for (const b of blobs) {
@@ -45,10 +99,26 @@ export async function listLatest(prefix) {
   const res = await Promise.all(Object.values(latest).map(async b => { try { const r = await fetch(b.url); return r.ok ? r.json() : null; } catch { return null; } }));
   return res.filter(Boolean);
 }
-
-export async function removeKey(key) {
-  const blobs = await listAll(key + '/');
-  if (blobs.length) await del(blobs.map(b => b.url));
+// Migration Blob → Redis : une seule passe de list() sur tout le magasin (≈ 1 opération par 1 000 fichiers)
+export async function migrateBlobToRedis() {
+  if (!hasRedis()) throw new Error('Aucune base Redis branchée');
+  const all = await listAll('');
+  const latest = {};
+  for (const b of all) {
+    if (!/\/v-\d{15}-[A-Za-z0-9]+\.json$/.test(b.pathname)) continue;
+    const key = b.pathname.replace(/\/v-[^/]+$/, '');
+    if (!latest[key] || latest[key].pathname < b.pathname) latest[key] = b;
+  }
+  let n = 0, fail = [];
+  const keys = Object.keys(latest);
+  for (let i = 0; i < keys.length; i += 10) {
+    await Promise.all(keys.slice(i, i + 10).map(async key => {
+      try { const r = await fetch(latest[key].url); if (!r.ok) throw new Error(r.status); await saveJSON(key, await r.json()); n++; }
+      catch (e) { fail.push(key + ' (' + e.message + ')'); }
+    }));
+  }
+  await redis([['SET', 'meta:migrated', new Date().toISOString()]]);
+  return { copies: n, echecs: fail, fichiersLus: all.length };
 }
 
 export async function putFile(path, buf, contentType) {
@@ -64,6 +134,12 @@ export function isAdmin(req) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// message clair quand le magasin Vercel Blob est suspendu (quota gratuit dépassé)
+export function errMsg(e) {
+  const m = String(e && e.message || e);
+  if (/suspended|blocked/i.test(m) && /blob/i.test(m)) return 'Stockage Vercel Blob suspendu : le quota gratuit du mois est dépassé. Les données ne sont pas perdues. Branchez la base Redis gratuite (Paramètres > Stockage) ou attendez la remise à zéro du quota.';
+  return m;
+}
 export function send(res, code, obj) {
   res.status(code).setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
