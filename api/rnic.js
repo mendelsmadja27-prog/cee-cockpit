@@ -147,6 +147,20 @@ export default async function handler(req, res) {
       try { const pp = new URLSearchParams(); pp.set(f.deps.length > 1 ? 'code_officiel_departement__in' : 'code_officiel_departement__exact', f.deps.join(',')); pp.set('periode_construction__groupby', ''); pp.set('periode_construction__count', ''); pp.set('page_size', '50'); periodes = ((await tab(pp)).data || []).map(x => x.periode_construction).filter(Boolean).sort(); } catch (_) { }
       return send(res, 200, { total: txt ? rows.length : total, affiches: rows.length, rows, syndics: Object.values(sy).sort((x, y) => y.n - x.n).slice(0, 50), periodes, direct: true });
     }
+    // parc d'un syndic : toutes ses copropriétés (département(s) ou France), pour la fiche syndic
+    if (a === 'parc') {
+      const siren = String(req.query.siren || '').replace(/\D/g, '').slice(0, 9);
+      if (siren.length !== 9) return send(res, 400, { error: 'SIREN du syndic manquant' });
+      const deps = String(req.query.dep || '').toUpperCase().split(',').map(x => x.trim()).filter(x => /^[0-9AB]{2,3}$/.test(x)).slice(0, 4);
+      const p = new URLSearchParams(); p.set('siret_representant_legal__contains', siren);
+      if (deps.length) p.set(deps.length > 1 ? 'code_officiel_departement__in' : 'code_officiel_departement__exact', deps.join(','));
+      p.set('nombre_lots_habitation__sort', 'desc'); p.set('columns', COLS.join(',')); p.set('page_size', '200');
+      const first = await tab(new URLSearchParams([...p, ['page', '1']]));
+      const total = (first.meta || {}).total || 0, pages = Math.min(Math.ceil(total / 200), 15);
+      let data = first.data || [];
+      if (pages > 1) (await Promise.all(Array.from({ length: pages - 1 }, (_, k) => tab(new URLSearchParams([...p, ['page', String(k + 2)]])).then(j => j.data || []).catch(() => [])))).forEach(d => { data = data.concat(d); });
+      return send(res, 200, { total, rows: data.map(short), deps });
+    }
     if (a === 'syndics') {
       try { return send(res, 200, await syndicsRank(req.query)); } catch (e) { return send(res, e.code || 500, { error: e.message }); }
     }
