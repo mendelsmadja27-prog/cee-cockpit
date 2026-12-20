@@ -196,6 +196,11 @@ export default async function handler(req, res) {
       }).filter(b => b.polys.length && b.etat !== 'En projet');
       return send(res, 200, { parcelle, batiments });
     }
+    if (type === 'dju') { // degrés-jours unifiés du site (Open-Meteo, réanalyse ERA5), base 18 °C, méthodes COSTIC et météo
+      const la = +lat, lo = +lon, base = Math.min(22, Math.max(10, +req.query.base || 18));
+      if (!isFinite(la) || !isFinite(lo) || !lat || !lon) return send(res, 400, { error: 'Coordonnées manquantes' });
+      return send(res, 200, await djuAt(la, lo, base));
+    }
     if (type === 'qpv') {
       const lo = +lon, la = +lat; if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
       return send(res, 200, Object.assign(await qpvAt(lo, la), { source: 'QPV 2024, ANCT (data.gouv.fr)' }));
@@ -245,4 +250,39 @@ export default async function handler(req, res) {
   } catch (e) {
     return send(res, 502, { error: String(e && e.message || e) });
   }
+}
+
+// ---- Degrés-jours unifiés ----
+const DJU_C = new Map();
+async function djuAt(lat, lon, S) {
+  const key = lat.toFixed(2) + '|' + lon.toFixed(2) + '|' + S + '|' + new Date().toISOString().slice(0, 10);
+  if (DJU_C.has(key)) return DJU_C.get(key);
+  const now = new Date(), y0 = now.getFullYear() - 10;
+  const end = new Date(now.getTime() - 3 * 864e5).toISOString().slice(0, 10); // l'archive a quelques jours de retard
+  const u = 'https://archive-api.open-meteo.com/v1/archive?' + new URLSearchParams({ latitude: lat.toFixed(4), longitude: lon.toFixed(4), start_date: y0 + '-01-01', end_date: end, daily: 'temperature_2m_max,temperature_2m_min', timezone: 'Europe/Paris' });
+  const r = await fetch(u, { signal: AbortSignal.timeout(25000) });
+  if (!r.ok) throw new Error('Données météo indisponibles (' + r.status + ')');
+  const d = (await r.json()).daily || {};
+  const costic = (mx, mn) => mx <= S ? S - (mx + mn) / 2 : mn >= S ? 0 : (S - mn) * (0.08 + 0.42 * (S - mn) / (mx - mn));
+  const yrs = {}, mon = {}, seasons = {};
+  (d.time || []).forEach((t, i) => {
+    const mx = d.temperature_2m_max[i], mn = d.temperature_2m_min[i]; if (mx == null || mn == null) return;
+    const Y = +t.slice(0, 4), M = +t.slice(5, 7), D = +t.slice(8, 10), c = costic(mx, mn), m = Math.max(0, S - (mx + mn) / 2), f = Math.max(0, (mx + mn) / 2 - S);
+    const o = yrs[Y] = yrs[Y] || { an: Y, costic: 0, meteo: 0, froid: 0, jours: 0, mois: Array(12).fill(0) };
+    o.costic += c; o.meteo += m; o.froid += f; o.jours++; o.mois[M - 1] += c;
+    // saison de chauffe conventionnelle : 1er octobre au 20 mai
+    if (M >= 10 || M < 5 || (M === 5 && D <= 20)) { const sk = M >= 10 ? Y : Y - 1; const so = seasons[sk] = seasons[sk] || { debut: sk, costic: 0, jours: 0 }; so.costic += c; so.jours++; }
+  });
+  const full = Object.values(yrs).filter(o => o.jours >= 365).sort((a, b) => a.an - b.an);
+  const r1 = v => Math.round(v);
+  const moy = full.length ? full.reduce((t, o) => t + o.costic, 0) / full.length : 0;
+  const out = {
+    base: S, methode: 'COSTIC', source: 'Open-Meteo, réanalyse ERA5 (Copernicus)', lat: +lat.toFixed(4), lon: +lon.toFixed(4),
+    annees: full.map(o => ({ an: o.an, costic: r1(o.costic), meteo: r1(o.meteo), froid: r1(o.froid) })),
+    moyenne: r1(moy), moyenneMeteo: full.length ? r1(full.reduce((t, o) => t + o.meteo, 0) / full.length) : 0, moyenneFroid: full.length ? r1(full.reduce((t, o) => t + o.froid, 0) / full.length) : 0,
+    mois: Array.from({ length: 12 }, (_, k) => full.length ? r1(full.reduce((t, o) => t + o.mois[k], 0) / full.length) : 0),
+    saisons: Object.values(seasons).filter(s => s.jours >= 230).sort((a, b) => a.debut - b.debut).map(s => ({ saison: s.debut + '-' + (s.debut + 1), costic: r1(s.costic) })),
+    enCours: (() => { const o = yrs[now.getFullYear()]; return o ? { an: o.an, costic: r1(o.costic), jusqua: end } : null; })()
+  };
+  DJU_C.set(key, out); return out;
 }

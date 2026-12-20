@@ -132,7 +132,7 @@ function tabSite() {
 function siteOrder() {
   const tab = $('#tab'); if (!tab || curTab() !== 'client') return;
   const sh = $('#siteHead'), adr = $('#qAdr'), two = adr && adr.closest('.two');
-  const seq = [sh, two && two.parentElement === tab ? two : null, $('#qpvCard'), $('#resCard'), $('#cadCard')].filter(Boolean);
+  const seq = [sh, two && two.parentElement === tab ? two : null, $('#qpvCard'), $('#djuCard'), $('#resCard'), $('#cadCard')].filter(Boolean);
   let prev = null;
   seq.forEach(el => { if (prev ? prev.nextElementSibling !== el : tab.firstElementChild !== el) { if (prev) prev.after(el); else tab.prepend(el); } prev = el; });
   if (two && two.children.length === 2) {
