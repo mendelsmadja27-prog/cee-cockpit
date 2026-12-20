@@ -47,6 +47,13 @@
       ${badP.length || badG.length ? `<div class="alert warn small">${badP.length ? `PRM à vérifier : ${esc(badP.join(', '))} (14 chiffres attendus). ` : ''}${badG.length ? `PCE à vérifier : ${esc(badG.join(', '))} (14 chiffres, ou GI suivi de 6 chiffres).` : ''}</div>` : ''}
       <h3 style="margin-top:var(--space-4)">Autorisation du client</h3>
       <p class="small" style="margin:0 0 var(--space-2)">Pour récupérer les consommations auprès des gestionnaires de réseau, le client autorise ${esc(S.entreprise.nom || 'l\'entreprise')} à y accéder. Conservez l'autorisation signée : les gestionnaires de réseau peuvent la demander lors de leurs contrôles.</p>
+      ${(() => { const T = titulaire(D); return `<div class="grid g3">
+        <label>Titulaire du contrat d'énergie<select data-cptt="type"><option value="pro"${T.type === 'pro' ? ' selected' : ''}>Entreprise ou organisme</option><option value="part"${T.type === 'part' ? ' selected' : ''}>Particulier</option></select></label>
+        ${T.type === 'part' ? `<label>Occupation du logement<select data-cptt="occupation"><option value="occupant"${!T.loue ? ' selected' : ''}>Propriétaire occupant</option><option value="locataire"${T.loue ? ' selected' : ''}>Locataire</option></select></label>
+        <label>${T.loue ? 'Nom et prénom du locataire' : 'Nom et prénom'}<input data-cptt="nom" value="${esc(T.nom)}"></label>
+        <label>E-mail<input type="email" data-cptt="email" value="${esc(T.email)}"></label>
+        <label>Téléphone<input type="tel" data-cptt="tel" value="${esc(T.tel)}"></label>` : ''}
+      </div>${T.type === 'part' && T.loue ? '<div class="alert info small">Logement loué : c\'est le locataire, titulaire des contrats d\'électricité et de gaz, qui signe l\'autorisation, pas le propriétaire.</div>' : ''}`; })()}
       <div class="grid g3">
         <label>Statut<select data-cpta="statut">${STATUTS.map(([v, l]) => `<option value="${v}"${(a.statut || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
         <label>Date de signature<input type="date" data-cpta="date" value="${esc(a.date || '')}"></label>
@@ -78,7 +85,17 @@
     card.querySelectorAll('[data-cpt]').forEach(i => { i.oninput = () => { cpt()[i.dataset.cpt] = i.value; dirtyD(); }; i.onchange = () => { cpt()[i.dataset.cpt] = i.value.trim(); dirtyD(); i.blur(); cptPut(true); }; });
     card.querySelectorAll('[data-cpta]').forEach(i => { i.onchange = () => { const c = cpt(); c.autorisation = c.autorisation || {}; c.autorisation[i.dataset.cpta] = i.value; if (i.dataset.cpta === 'statut' && i.value === 'signee' && !c.autorisation.date) c.autorisation.date = today(); dirtyD(); i.blur(); cptPut(true); }; });
     card.querySelectorAll('[data-cptd]').forEach(i => { i.onchange = () => { const c = cpt(); c.autorisation = c.autorisation || {}; const s = new Set(c.autorisation.donnees || DONNEES.map(x => x[0])); i.checked ? s.add(i.dataset.cptd) : s.delete(i.dataset.cptd); c.autorisation.donnees = DONNEES.map(x => x[0]).filter(k => s.has(k)); dirtyD(); }; });
+    card.querySelectorAll('[data-cptt]').forEach(i => { const k = i.dataset.cptt, save = () => { const c = cpt(); c.autorisation = c.autorisation || {}; const T = c.autorisation.titulaire = c.autorisation.titulaire || {}; if (!T.type) T.type = titulaire(D).type; T[k] = i.value.trim(); dirtyD(); }; if (i.tagName === 'SELECT') i.onchange = () => { save(); i.blur(); cptPut(true); }; else { i.oninput = save; i.onchange = save; } });
     const pr = $('#cptPrint'); if (pr) pr.onclick = () => printAutorisation();
+  }
+
+  // titulaire du contrat d'énergie : entreprise ou particulier (locataire si le logement est loué)
+  function titulaire(d) {
+    const a = ((d.travaux || {}).compteurs || {}).autorisation || {}, T = a.titulaire || {}, m = d.menage || {};
+    const type = T.type || (d.secteur === 'maison' ? 'part' : 'pro');
+    const loue = T.occupation ? T.occupation === 'locataire' : m.statut === 'bailleur';
+    const src = d.secteur === 'maison' ? (loue ? m.locataire : m.proprietaire) || {} : {};
+    return { type, loue, nom: T.nom || src.nom || (type === 'part' && !loue ? (d.client || {}).raison || '' : ''), email: T.email || '', tel: T.tel || '' };
   }
 
   function printAutorisation() {
@@ -86,11 +103,11 @@
     const prm = nums(c.prm), pce = nums(c.pce), ds = a.donnees || DONNEES.map(x => x[0]), duree = +a.duree || 36;
     const gn = L => (L || []).map(x => x.nom).join(' ou ') || '……………………';
     const rows = [...prm.map(x => ['Électricité', 'PRM ' + x, gn(g.elec)]), ...pce.map(x => ['Gaz naturel', 'PCE ' + x, gn(g.gaz)])];
-    const C = D.client || {}, Sg = D.signataire || {}, dots = '……………………………………';
+    const C = D.client || {}, Sg = D.signataire || {}, dots = '……………………………………', T = titulaire(D), part = T.type === 'part';
     const body = `<div class="hd"><div><b>${esc(E.nom || '')}</b><br>${esc(E.adresse || '')}<br>SIRET ${esc(E.siret || '')}</div><div style="text-align:right">${D.ref ? 'Dossier ' + esc(D.ref) + '<br>' : ''}Édité le ${new Date().toLocaleDateString('fr-FR')}</div></div>
       <h1>Autorisation de communication à un tiers des données de consommation d'électricité et de gaz</h1>
-      <h2>1. Le titulaire des points de livraison</h2>
-      <table class="kv"><tr><td>Raison sociale</td><td><b>${esc(C.raison || dots)}</b></td></tr><tr><td>SIRET</td><td>${esc(t.siretEtab || C.siret || dots)}</td></tr><tr><td>Représenté par</td><td>${esc(Sg.nom || dots)}${Sg.fonction ? ', ' + esc(Sg.fonction) : ''}</td></tr><tr><td>Adresse du site</td><td>${esc(t.adresse || dots)}</td></tr></table>
+      <h2>1. Le titulaire ${part ? 'des contrats d\'énergie du logement' : 'des points de livraison'}</h2>
+      ${part ? `<table class="kv"><tr><td>Nom et prénom</td><td><b>${esc(T.nom || dots)}</b></td></tr><tr><td>Qualité</td><td>${T.loue ? 'Locataire du logement' : 'Propriétaire occupant du logement'}, titulaire des contrats d'électricité et de gaz</td></tr><tr><td>Adresse du logement</td><td>${esc(t.adresse || dots)}</td></tr><tr><td>E-mail</td><td>${esc(T.email || dots)}</td></tr><tr><td>Téléphone</td><td>${esc(T.tel || dots)}</td></tr></table>` : `<table class="kv"><tr><td>Raison sociale</td><td><b>${esc(C.raison || dots)}</b></td></tr><tr><td>SIRET</td><td>${esc(t.siretEtab || C.siret || dots)}</td></tr><tr><td>Représenté par</td><td>${esc(Sg.nom || dots)}${Sg.fonction ? ', ' + esc(Sg.fonction) : ''}</td></tr><tr><td>Adresse du site</td><td>${esc(t.adresse || dots)}</td></tr></table>`}
       <h2>2. Le tiers autorisé</h2>
       <table class="kv"><tr><td>Raison sociale</td><td><b>${esc(E.nom || '')}</b></td></tr><tr><td>SIRET</td><td>${esc(E.siret || '')}</td></tr><tr><td>Adresse</td><td>${esc(E.adresse || '')}</td></tr><tr><td>Contact</td><td>${esc([E.contact, E.tel, E.email].filter(Boolean).join(' · '))}</td></tr></table>
       <h2>3. Points de livraison concernés</h2>
@@ -102,15 +119,15 @@
       <ul>${DONNEES.filter(x => ds.includes(x[0])).map(x => `<li>${esc(x[1])}</li>`).join('')}</ul>
       <p>Cette autorisation porte sur l'historique disponible auprès du gestionnaire de réseau et sur les données produites pendant sa durée de validité.</p>
       <h2>5. Finalité</h2>
-      <p>Les données sont utilisées uniquement pour l'étude énergétique du site, le dimensionnement des équipements proposés et la constitution des dossiers de certificats d'économies d'énergie (CEE) qui s'y rapportent. Elles ne sont ni vendues ni cédées à des tiers, sauf aux organismes qui instruisent ou contrôlent ces dossiers.</p>
+      <p>Les données sont utilisées uniquement pour l'étude énergétique du ${part ? 'logement' : 'site'}, le dimensionnement des équipements proposés${/^BAR-(EQ-115|SE-106)$/.test(D.fiche || '') ? ', le suivi et l\'affichage des consommations du ménage' : ''} et la constitution des dossiers de certificats d'économies d'énergie (CEE) qui s'y rapportent. Elles ne sont ni vendues ni cédées à des tiers, sauf aux organismes qui instruisent ou contrôlent ces dossiers.</p>
       <h2>6. Durée et révocation</h2>
       <p>La présente autorisation est donnée pour <b>${duree} mois</b> à compter de sa signature. Le titulaire peut la retirer à tout moment, par écrit adressé au tiers. Il peut aussi demander au gestionnaire de réseau la liste des tiers autorisés et mettre fin à leur accès.</p>
       <h2>7. Déclarations</h2>
-      <p>Le signataire déclare être habilité à représenter le titulaire des contrats d'accès au réseau des points de livraison ci-dessus. Le tiers conserve la présente autorisation et la présente à tout gestionnaire de réseau qui en fait la demande. Conformément au règlement général sur la protection des données, le titulaire peut accéder aux données le concernant et en demander la rectification auprès du tiers.</p>
+      <p>${part ? 'Le signataire déclare être le titulaire des contrats d\'électricité et de gaz des points de livraison ci-dessus.' : 'Le signataire déclare être habilité à représenter le titulaire des contrats d\'accès au réseau des points de livraison ci-dessus.'} Le tiers conserve la présente autorisation et la présente à tout gestionnaire de réseau qui en fait la demande. Conformément au règlement général sur la protection des données, le titulaire peut accéder aux données le concernant et en demander la rectification auprès du tiers.</p>
       <p>Fait à ……………………………, le …… / …… / 20……</p>
-      <div class="sig2"><div>Le titulaire – ${esc(C.raison || '')}<br>${esc(Sg.nom || '')}${Sg.fonction ? ', ' + esc(Sg.fonction) : ''}<br>Signature et cachet</div><div>Le tiers autorisé – ${esc(E.nom || '')}<br>${esc(E.contact || '')}<br>Signature</div></div>`;
+      <div class="sig2"><div>${part ? `Le titulaire<br>${esc(T.nom || '')}<br>Signature précédée de la mention « Lu et approuvé »` : `Le titulaire – ${esc(C.raison || '')}<br>${esc(Sg.nom || '')}${Sg.fonction ? ', ' + esc(Sg.fonction) : ''}<br>Signature et cachet`}</div><div>Le tiers autorisé – ${esc(E.nom || '')}<br>${esc(E.contact || '')}<br>Signature</div></div>`;
     const w = window.open('', '_blank'); if (!w) return alert('Autorisez l\'ouverture des fenêtres pour ce site.');
-    w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Autorisation d'accès aux données – ${esc(C.raison || D.ref || '')}</title><style>
+    w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Autorisation d'accès aux données – ${esc((part ? T.nom : C.raison) || D.ref || '')}</title><style>
     body{font-family:Helvetica,Arial,sans-serif;font-size:10.5pt;color:#17212b;max-width:190mm;margin:10mm auto;line-height:1.4}
     h1{font-size:14.5pt;margin:14px 0 10px;color:#0f3b5f}h2{font-size:11pt;margin:14px 0 4px;color:#0f3b5f}p,ul{margin:4px 0}
     .hd{display:flex;justify-content:space-between;gap:16px;font-size:9pt;border-bottom:2px solid #0f3b5f;padding-bottom:8px}
