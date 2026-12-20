@@ -201,6 +201,15 @@ export default async function handler(req, res) {
       if (!isFinite(la) || !isFinite(lo) || !lat || !lon) return send(res, 400, { error: 'Coordonnées manquantes' });
       return send(res, 200, await djuAt(la, lo, base, tb));
     }
+    if (type === 'grd') { // gestionnaires des réseaux d'électricité et de gaz de la commune du site (Agence ORE)
+      const lo = +lon, la = +lat; let insee = String(req.query.insee || '').trim();
+      if (!/^\w{5}$/.test(insee)) {
+        if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
+        const c = await j(`https://geo.api.gouv.fr/communes?lat=${la}&lon=${lo}&fields=code,nom&format=json`);
+        insee = c && c[0] && c[0].code; if (!insee) return send(res, 404, { error: 'Commune introuvable pour cette adresse' });
+      }
+      return send(res, 200, await grdAt(insee));
+    }
     if (type === 'qpv') {
       const lo = +lon, la = +lat; if (!isFinite(lo) || !isFinite(la)) return send(res, 400, { error: 'coordonnées' });
       return send(res, 200, Object.assign(await qpvAt(lo, la), { source: 'QPV 2024, ANCT (data.gouv.fr)' }));
@@ -289,4 +298,29 @@ async function djuAt(lat, lon, S, TB) {
     enCours: (() => { const o = yrs[now.getFullYear()]; return o ? { an: o.an, costic: r1(o.costic), jusqua: end, tmin: o.tmin, tminDate: o.tminDate, sousBase: o.sousBase, heures: o.heures } : null; })()
   };
   DJU_C.set(key, out); return out;
+}
+
+// --- Gestionnaires de réseaux de distribution (Agence ORE) ---
+const ORE = 'https://opendata.agenceore.fr/data-fair/api/v1/datasets';
+let GRD_REF = null, GRD_REF_AT = 0;
+async function grdRef() {
+  if (GRD_REF && Date.now() - GRD_REF_AT < 864e5) return GRD_REF;
+  const d = await j(`${ORE}/referentiel-distributeurs-denergie/lines?size=500&select=code,grd,energie,telephone,contact,site_web,adresse,code_postal,commune`);
+  GRD_REF = new Map((d.results || []).map(r => [r.code + '|' + (/lec/i.test(r.energie) ? 'E' : 'G'), r])); GRD_REF_AT = Date.now();
+  return GRD_REF;
+}
+const GRD_API = { 'ENED|E': { api: 'Enedis', note: 'Accès aux données par le contrat de tiers autorisé Enedis (plateforme d\'échanges ou Data Connect).' }, 'GRDF|G': { api: 'GRDF ADICT', note: 'Accès aux données par l\'API GRDF ADICT, contrat de tiers autorisé.' } };
+async function grdAt(insee) {
+  const [d, ref] = await Promise.all([
+    j(`${ORE}/distributeurs-denergie-par-commune/lines?size=1&qs=${encodeURIComponent('code_insee_commune:"' + insee + '"')}`),
+    grdRef().catch(() => new Map())]);
+  const r = (d.results || [])[0];
+  if (!r) return { insee, commune: '', elec: [], gaz: [], source: 'Agence ORE, distributeurs d\'énergie par commune', absent: true };
+  const one = (code, en) => { if (!code) return null; const x = ref.get(code + '|' + en) || {}, a = GRD_API[code + '|' + en];
+    let web = String(x.site_web || '').trim(); if (web && !/^https?:/.test(web)) web = 'https://' + web.replace(/^\/+/, '');
+    return { code, nom: x.grd || code, tel: x.telephone || '', contact: x.contact || '', web, adresse: [x.adresse, [x.code_postal, x.commune].filter(Boolean).join(' ')].filter(Boolean).join(', '), api: a ? a.api : '', note: a ? a.note : 'Distributeur local : la demande de données se fait directement auprès de lui, avec la même autorisation signée du client.' }; };
+  return { insee, commune: r.commune || '', cp: r.code_postal && r.code_postal !== '<NA>' ? r.code_postal : '', departement: r.dep_nom || '',
+    elec: [r.code_grd_elec_1, r.code_grd_elec_2].map(c => one(c, 'E')).filter(Boolean),
+    gaz: [r.code_grd_gaz_1, r.code_grd_gaz_2, r.code_grd_gaz_3].map(c => one(c, 'G')).filter(Boolean),
+    source: 'Agence ORE, distributeurs d\'énergie par commune et référentiel des distributeurs' };
 }
