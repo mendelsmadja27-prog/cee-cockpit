@@ -110,7 +110,7 @@ function vtxCard() {
   const x = D.vt && D.vt.externe;
   return `<div class="card" id="vtxCard"><h2>${D.vt && D.vt.id ? 'Le rapport vient d\'une entreprise tiers ?' : 'Importer le rapport'}</h2>
     <p class="sub">PDF, Word ou photos des pages. Il est lu automatiquement et remplit le client, le contact, les cellules et les appareils de chauffage.</p>
-    ${x ? `<div class="alert ok small">Rapport importé le ${new Date(x.importedAt).toLocaleString('fr-FR')}${x.societe ? ' (' + esc(x.societe) + ')' : ''} : ${x.fichiers.map(f => f.url ? `<a href="${esc(f.url)}" target="_blank">${esc(f.nom)}</a>` : esc(f.nom)).join(', ')}</div>` : ''}
+    ${x ? `<div class="alert ok small">Rapport importé le ${new Date(x.importedAt).toLocaleString('fr-FR')}${x.societe ? ' (' + esc(x.societe) + ')' : ''} : ${x.fichiers.map((f, i) => f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.nom)}</a>` : `${esc(f.nom)} <label class="btn s">Joindre le fichier<input type="file" class="hide" data-rpext="${i}" accept=".pdf,.doc,.docx,image/*"></label>`).join(', ')}</div>` : ''}
     <div class="row"><label class="btn ${x ? 's' : 'p'}">Choisir le rapport<input type="file" id="vtxFile" class="hide" multiple accept=".pdf,.docx,.txt,image/*,application/pdf"></label>
     <span class="small muted" id="vtxStep"></span></div></div>`;
 }

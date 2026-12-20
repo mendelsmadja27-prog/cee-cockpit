@@ -19,7 +19,7 @@
   function card(where) {
     const it = items(), vtL = it.filter(x => x.k === 'vt'), nd = it.filter(x => x.k === 'ndd');
     const row = x => `<li class="rp-i"><div><b>${esc(x.titre)}</b>${x.detail ? `<div class="small muted">${esc(x.detail)}</div>` : ''}</div>
-      <div class="rp-l">${x.liens.map((l, i) => l.url ? `<a class="btn s" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(x.liens.length > 1 || l.nom ? l.nom : 'Ouvrir')}</a>` : `<span class="small muted" title="Le fichier n'a pas pu être enregistré lors de l'import">${esc(l.nom)} (fichier non enregistré, joignez-le à nouveau)</span>`).join('')}
+      <div class="rp-l">${x.liens.map((l, i) => l.url ? `<a class="btn s" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(x.liens.length > 1 || l.nom ? l.nom : 'Ouvrir')}</a>` : `<span class="small muted rp-n" title="${esc(l.nom)}">${esc(l.nom)} : fichier non enregistré</span><label class="btn s">Joindre le fichier<input type="file" class="hide" data-rpext="${i}" accept=".pdf,.doc,.docx,image/*"></label>`).join('')}
       ${x.del ? x.liens.map((l, i) => l.url ? `<button class="btn s d" type="button" data-rpx="${x.del}.${i}" aria-label="Retirer ${esc(l.nom)}">Retirer</button>` : '').join('') : ''}</div></li>`;
     const bloc = (t, L, k, vide) => `<div class="rp-b"><div class="row"><h3 style="flex:1">${t}</h3><label class="btn s">Joindre ${k === 'vt' ? 'un rapport' : 'une note'}<input type="file" class="hide" data-rpu="${k}" accept=".pdf,.doc,.docx,image/*" multiple></label></div>
       ${L.length ? `<ul class="rp">${L.map(row).join('')}</ul>` : `<p class="small muted" style="margin:0">${vide}</p>`}</div>`;
@@ -41,6 +41,15 @@
     if (ok) { o.url = o.fichiers[0].url; o.nom = o.fichiers[0].nom; o.statut = 'reçu'; if (k === 'ndd' && typeof setStep === 'function' && !(D.suivi.steps || {}).ndd) setStep('ndd', today()); dirtyD(); toast(ok > 1 ? ok + ' fichiers joints' : 'Fichier joint'); rerender(); }
   }
 
+  async function attachExt(i, file) {
+    const ext = D.vt && D.vt.externe, f = ext && ext.fichiers[+i]; if (!f) return;
+    if (file.size > 3.2e6) return toast('Fichier trop lourd (3 Mo max)');
+    const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
+    toast('Envoi de ' + file.name + '…');
+    try { const r = await api('upload', { body: { dataUrl, name: 'VT-externe-' + file.name, dossierId: D.id } }); f.url = r.url; syncExt(); dirtyD(); toast('Rapport enregistré'); rerender(); }
+    catch (e) { toast(e.message); }
+  }
+  document.addEventListener('change', e => { const el = e.target.closest && e.target.closest('[data-rpext]'); if (!el || !el.files[0]) return; const f = el.files[0]; el.value = ''; attachExt(el.dataset.rpext, f); });
   function bind() {
     $$('[data-rpu]').forEach(el => el.onchange = () => { const f = [...el.files]; el.value = ''; if (f.length) upload(el.dataset.rpu, f); });
     $$('[data-rpx]').forEach(b => b.onclick = () => {
@@ -83,6 +92,7 @@
 .rp-i{display:flex;gap:var(--space-3);justify-content:space-between;align-items:flex-start;flex-wrap:wrap;padding:var(--space-2) 0;border-top:1px solid var(--color-rule-2)}
 .rp-i:first-child{border-top:0}
 .rp-l{display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center}
+.rp-n{max-width:36ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rp-l a.btn{max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>`);
 })();
