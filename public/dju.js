@@ -3,14 +3,14 @@
 (function () {
   const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
   let BUSY = '';
-  const keyOf = t => t && t.lat && t.lon ? (+t.lat).toFixed(2) + '|' + (+t.lon).toFixed(2) : '';
+  const keyOf = t => t && t.lat && t.lon ? (+t.lat).toFixed(2) + '|' + (+t.lon).toFixed(2) + '|' + (t.tbase !== undefined && t.tbase !== '' && isFinite(+t.tbase) ? +t.tbase : '') : '';
 
   async function djuCheck(force) {
     const t = D && D.travaux, key = keyOf(t); if (!key) return;
     if (!force && t.dju && t.dju.key === key && t.dju.at && Date.now() - new Date(t.dju.at).getTime() < 30 * 864e5) return;
     if (BUSY === key) return; BUSY = key;
     try {
-      const r = await lookup('dju', { lat: t.lat, lon: t.lon, base: 18 });
+      const r = await lookup('dju', { lat: t.lat, lon: t.lon, base: 18, tbase: t.tbase !== undefined && t.tbase !== '' && isFinite(+t.tbase) ? +t.tbase : '' });
       t.dju = Object.assign(r, { key, at: new Date().toISOString().slice(0, 10) }); delete t.djuErr;
       dirtyD();
     } catch (e) { t.djuErr = String(e.message || e); }
@@ -36,14 +36,36 @@
         ${(j.mois || []).map((v, k) => `<div class="dju-m"><div class="dju-c"><span class="dju-v num">${v ? fnum(v) : ''}</span><i style="height:${Math.round(100 * v / top)}%"></i></div><span class="dju-l" data-i="${MOIS[k][0].toUpperCase()}"><span>${MOIS[k]}</span></span></div>`).join('')}
       </div>
       <p class="small muted" style="margin:var(--space-1) 0 0">Moyenne mensuelle sur ${an.length} ans. Année la plus froide : ${esc(max ? max.an : '')} (${fnum(max ? max.costic : 0)} DJU), la plus douce : ${esc(min ? min.an : '')} (${fnum(min ? min.costic : 0)} DJU).</p>
+      ${froidBloc(j, an)}
       <details style="margin-top:var(--space-3)"><summary class="small">Détail par année et méthode météo</summary>
-        <table class="tbl small" style="margin-top:var(--space-2)"><thead><tr><th>Année</th><th class="r">DJU chauffage COSTIC</th><th class="r">DJU chauffage méthode météo</th><th class="r">DJU climatisation</th></tr></thead><tbody>
-        ${an.slice().reverse().map(o => `<tr><td>${esc(o.an)}</td><td class="r num">${fnum(o.costic)}</td><td class="r num">${fnum(o.meteo)}</td><td class="r num">${fnum(o.froid)}</td></tr>`).join('')}
-        <tr class="tot"><td>Moyenne</td><td class="r num">${fnum(j.moyenne)}</td><td class="r num">${fnum(j.moyenneMeteo)}</td><td class="r num">${fnum(j.moyenneFroid)}</td></tr>
+        <table class="tbl small" style="margin-top:var(--space-2)"><thead><tr><th>Année</th><th class="r">DJU chauffage COSTIC</th><th class="r">DJU chauffage méthode météo</th><th class="r">DJU climatisation</th><th class="r">Minimale de l'année</th>${j.tbase != null ? `<th class="r">Jours à ${esc(j.tbase)} °C ou moins</th>` : ''}</tr></thead><tbody>
+        ${an.slice().reverse().map(o => `<tr><td>${esc(o.an)}</td><td class="r num">${fnum(o.costic)}</td><td class="r num">${fnum(o.meteo)}</td><td class="r num">${fnum(o.froid)}</td><td class="r num">${o.tmin != null && o.tmin < 99 ? esc(String(o.tmin).replace('.', ',')) + ' °C' : '–'}</td>${j.tbase != null ? `<td class="r num">${(o.sousBase || []).length}</td>` : ''}</tr>`).join('')}
+        <tr class="tot"><td>Moyenne</td><td class="r num">${fnum(j.moyenne)}</td><td class="r num">${fnum(j.moyenneMeteo)}</td><td class="r num">${fnum(j.moyenneFroid)}</td><td></td>${j.tbase != null ? '<td></td>' : ''}</tr>
         </tbody></table>
         ${(j.saisons || []).length ? `<p class="small" style="margin:var(--space-2) 0 0">Saisons de chauffe : ${j.saisons.map(s => esc(s.saison) + ' ' + fnum(s.costic)).join(', ')}.</p>` : ''}
       </details>
       <p class="small muted" style="margin-top:var(--space-2)">Base ${esc(j.base)} °C, méthode COSTIC. Températures journalières à l'adresse du site (${esc(j.source)}), calculées le ${esc(new Date(j.at).toLocaleDateString('fr-FR'))}.</p>
+    </div>`;
+  }
+
+  const deg = v => String(v).replace('.', ',') + ' °C';
+  const dfr = s => new Date(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  function froidBloc(j, an) {
+    if (!an.length || an[0].tmin === undefined) return '';
+    const coldest = an.reduce((m, o) => !m || o.tmin < m.tmin ? o : m, null);
+    const moyMin = an.reduce((s, o) => s + o.tmin, 0) / an.length;
+    if (j.tbase == null) return `<div class="dju-froid"><h3>Grands froids</h3><p class="small">Minimale la plus basse sur ${an.length} ans : <b>${deg(coldest.tmin)}</b> le ${esc(dfr(coldest.tminDate))}. Renseignez la température de base du site pour compter les jours où elle a été atteinte.</p></div>`;
+    const jours = an.flatMap(o => o.sousBase || []), heures = an.reduce((s, o) => s + (o.heures || 0), 0), annees = an.filter(o => (o.sousBase || []).length).length;
+    const ec = j.enCours && (j.enCours.sousBase || []).length ? j.enCours : null;
+    return `<div class="dju-froid"><h3>Jours à la température de base (${deg(j.tbase)})</h3>
+      <dl class="figs compact">
+        <div><dt>Jours à ${deg(j.tbase)} ou moins sur ${an.length} ans</dt><dd class="num">${jours.length} jour${jours.length > 1 ? 's' : ''}</dd></div>
+        <div><dt>Heures à ${deg(j.tbase)} ou moins</dt><dd class="num">${fnum(heures)} h</dd></div>
+        <div><dt>Années concernées</dt><dd class="num">${annees} sur ${an.length}</dd></div>
+        <div><dt>Minimale la plus basse</dt><dd class="num">${deg(coldest.tmin)}</dd></div>
+      </dl>
+      <p class="small" style="margin:var(--space-2) 0 0">${jours.length ? `Jours concernés : ${jours.map(x => esc(dfr(x.date)) + ' (' + deg(x.tmin) + ')').join(', ')}.` : `La température de base n'a pas été atteinte sur la période : la minimale la plus basse a été ${deg(coldest.tmin)} le ${esc(dfr(coldest.tminDate))}.`}
+      ${ec ? ` En ${esc(ec.an)} : ${ec.sousBase.map(x => esc(dfr(x.date)) + ' (' + deg(x.tmin) + ')').join(', ')}, ${fnum(ec.heures || 0)} h.` : ''} Moyenne des minimales annuelles : ${deg(Math.round(moyMin * 10) / 10)}.</p>
     </div>`;
   }
 
@@ -59,12 +81,16 @@
     if (key && (!t.dju || t.dju.key !== key)) djuCheck();
   }
   window.djuPut = djuPut;
+  // la température de base modifiée à la main relance le comptage des jours froids
+  document.addEventListener('change', e => { if (e.target && e.target.matches && e.target.matches('[data-b="travaux.tbase"]')) setTimeout(() => djuPut(true), 300); });
 
   // s'accroche à l'affichage de la carte QPV, qui suit déjà les changements d'adresse du site
   const _qp = window.qpvPut;
   if (typeof _qp === 'function') window.qpvPut = qpvPut = function () { const r = _qp.apply(this, arguments); try { djuPut(arguments[0]); } catch (_) { } return r; };
 
   document.head.insertAdjacentHTML('beforeend', `<style>
+.dju-froid{margin-top:var(--space-4);padding-top:var(--space-3);border-top:1px solid var(--color-rule-2)}
+.dju-froid h3{margin:0 0 var(--space-2);font-size:15px}
 .dju-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--space-1);margin-top:var(--space-4)}
 .dju-m{display:flex;flex-direction:column;align-items:center;min-width:0}
 .dju-c{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;width:100%;height:130px;border-bottom:1px solid var(--color-rule)}
