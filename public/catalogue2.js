@@ -120,9 +120,9 @@ tabDevis = async function () {
   await _tabDevis_c2();
   const art = $('#dvArt'); if (!art || !D.devis || $('#dvPick')) return;
   const prods = allProduits(), prests = allPrestations();
-  const opts = prods.slice(0, 2500).map(p => `<option value="${esc(p.ref)}">${esc([p.mq, p.c, p.venteHT ? euro(pf(p.venteHT)) + ' HT' : ''].filter(Boolean).join(', '))}</option>`).join('')
+  const optsF = () => prods.slice(0, 2500).map(p => `<option value="${esc(p.ref)}">${esc([p.mq, p.c, p.venteHT ? euro(pf(p.venteHT)) + ' HT' : ''].filter(Boolean).join(', '))}</option>`).join('')
     + prests.map(x => `<option value="Prestation : ${esc(x.t)}">${esc(x.venteHT ? euro(pf(x.venteHT)) + ' HT' : 'prestation')}</option>`).join('');
-  art.closest('.row').insertAdjacentHTML('afterend', `<div class="row" id="dvPick" style="gap:8px;margin-top:8px;align-items:flex-end"><label class="f" style="flex:2;margin:0">Matériel ou prestation du catalogue<input id="dvPickQ" list="dvPickL" placeholder="Tapez une référence, une marque ou un mot" autocomplete="off"><datalist id="dvPickL">${opts}</datalist></label><label class="f" style="width:90px;margin:0">Quantité<input id="dvPickN" inputmode="decimal" value="1"></label><label class="small" style="margin-bottom:10px"><input type="checkbox" id="dvPickP" checked> avec les prestations liées</label><button class="btn s p" type="button" id="dvPickGo">Ajouter au devis</button></div>`);
+  art.closest('.row').insertAdjacentHTML('afterend', `<div class="row" id="dvPick" style="gap:8px;margin-top:8px;align-items:flex-end"><label class="f" style="flex:2;margin:0">Matériel ou prestation du catalogue<input id="dvPickQ" list="dvPickL" placeholder="Tapez une référence, une marque ou un mot" autocomplete="off">${dlCache('dvPickL', optsF)}</label><label class="f" style="width:90px;margin:0">Quantité<input id="dvPickN" inputmode="decimal" value="1"></label><label class="small" style="margin-bottom:10px"><input type="checkbox" id="dvPickP" checked> avec les prestations liées</label><button class="btn s p" type="button" id="dvPickGo">Ajouter au devis</button></div>`);
   $('#dvPickGo').onclick = () => {
     const v = $('#dvPickQ').value.trim(), q = pf($('#dvPickN').value) || 1; if (!v) return;
     let nb = 0;

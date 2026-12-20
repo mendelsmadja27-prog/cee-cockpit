@@ -13,13 +13,19 @@ const kw = x => x ? fnum(x, x < 100 ? 1 : 0) + ' kW' : '–';
 
 /* ---------- Produits : catalogue Pixel + compléments CRM ---------- */
 function prodOv() { S.produits = S.produits || {}; return S.produits; }
+let _apC = null;
 function allProduits() {
+  const b0 = (window.CAT && CAT.produits) || [], o0 = prodOv(), now = Date.now();
+  if (_apC && _apC.b === b0 && _apC.n === b0.length && _apC.o === o0 && _apC.k === Object.keys(o0).length && _apC.s === (window.__prodStamp || 0) && now - _apC.t < 1500) return _apC.v;
+  const v = allProduits0(); _apC = { b: b0, n: b0.length, o: o0, k: Object.keys(o0).length, s: window.__prodStamp || 0, t: now, v, m: new Map(v.map(p => [p.ref, p])) }; return v;
+}
+function allProduits0() {
   const base = (window.CAT && CAT.produits) || [], ov = prodOv(), seen = new Set();
   const out = base.map(p => { seen.add(p.ref); return ov[p.ref] ? Object.assign({}, p, ov[p.ref]) : p; });
   Object.values(ov).forEach(p => { if (p.ref && !seen.has(p.ref)) out.push(p); });
   return out.filter(p => !p.supprime);
 }
-const prodByRef = ref => allProduits().find(p => p.ref === ref);
+const prodByRef = ref => { allProduits(); return _apC.m.get(ref); };
 const isEauSource = p => /eau_eau|glyc_eau/.test((p.pac || {}).type || '');
 const isChaudiere = p => !!p.chaud || /chaudi/i.test(p.ref + ' ' + p.des);
 const isPacProd = p => !!(p.pac && p.pac.type) || (/pompe à chaleur|\bpac\b|aquarea|heat pump/i.test(p.ref + ' ' + p.des) && !isChaudiere(p));
@@ -94,8 +100,10 @@ function applyActive(d) {
 }
 function suggestions(d, v) {
   const P = d.pac || {}, site = siteOf(d), meth = P.methode || 'prated', eau = v.config === 'ee_ae' || /180|164/.test(d.fiche);
-  const app = v.config === 'hyb_cons' ? (v.conservees || []).reduce((s, i) => s + pf((site.chaudieres[i] || {}).p), 0) : v.config === 'hyb_neuve' ? (v.neuves || []).reduce((s, l) => s + chaudP(prodByRef(l.ref), l) * (pf(l.nb) || 1), 0) : 0;
+  let app = v.config === 'hyb_cons' ? (v.conservees || []).reduce((s, i) => s + pf((site.chaudieres[i] || {}).p), 0) : v.config === 'hyb_neuve' ? (v.neuves || []).reduce((s, l) => s + chaudP(prodByRef(l.ref), l) * (pf(l.nb) || 1), 0) : 0;
   const besoin = pf(site.besoin);
+  // chaudière neuve pas encore choisie : appoint visé à 60 % du besoin, la PAC dimensionnée pour R = 1
+  if (v.config === 'hyb_neuve' && !app && besoin) app = besoin * 0.6;
   return allProduits().filter(p => p.pac && p.pac.type && (eau ? isEauSource(p) : p.pac.type === 'air_eau')).map(p => {
     const unit = meth === 'tbase' ? pAt(p.pac, site.regime, site.tbase).p : pratedOf(p.pac, site.regime), pt = pAt(p.pac, site.regime, site.tbase).p;
     if (!unit) return null;
@@ -109,6 +117,14 @@ function suggestions(d, v) {
 }
 
 // trois variantes proposées : hybridation (chaudières conservées ou PAC + chaudière neuve) et dépose totale 100 % PAC
+// besoin de chauffage à Tbase estimé quand il n'est pas encore connu (pré-étude) : à remplacer par la note de dimensionnement
+function besoinEstime(d) {
+  const site = siteOf(d), P = d.pac || {}, sumCh = site.chaudieres.reduce((a, c) => a + pf(c.p), 0);
+  if (sumCh) return { kw: Math.round(sumCh / 1.2), src: `puissance des chaudières existantes (${fnum(sumCh)} kW) ÷ 1,2, surdimensionnement courant d'une chaufferie` };
+  if (String(d.fiche || '').startsWith('BAR') && pf(P.nbApp)) return { kw: Math.round(pf(P.nbApp) * 4.5), src: `${fnum(pf(P.nbApp))} appartements × 4,5 kW (65 m² × 70 W/m² en moyenne)` };
+  if (pf(P.surface)) return { kw: Math.round(pf(P.surface) * 0.07), src: `${fnum(pf(P.surface))} m² × 70 W/m²` };
+  return null;
+}
 function propose3(d) {
   const site = siteOf(d), besoin = pf(site.besoin); if (!besoin) return [];
   const out = [], mk = (config, nom) => Object.assign(newVariante(d, config), { nom });
@@ -138,11 +154,11 @@ pacCard = function () {
   const P = D.pac = D.pac || { usage: 'ch_ecs', temp: 'mt', energie: 'gaz', cdp: true, secteurBat: 'bureaux' };
   const site = siteOf(D), V = P.variantes = P.variantes || [], act = V.find(v => v.id === P.active);
   const prods = allProduits(), pacs = prods.filter(isPacProd), chauds = prods.filter(isChaudiere);
-  const dl = `<datalist id="pvPacs">${pacs.slice(0, 2000).map(x => `<option value="${esc(x.ref)}">${esc([x.mq, x.pac && x.pac.prated55 ? 'Prated ' + x.pac.prated55 + ' kW' : '', x.etas].filter(Boolean).join(', '))}</option>`).join('')}</datalist><datalist id="pvChauds">${chauds.slice(0, 1500).map(x => `<option value="${esc(x.ref)}">${esc([x.mq, chaudP(x) ? chaudP(x) + ' kW' : ''].filter(Boolean).join(', '))}</option>`).join('')}</datalist>`;
+  const dl = dlCache('pvPacs', () => pacs.slice(0, 2000).map(x => `<option value="${esc(x.ref)}">${esc([x.mq, x.pac && x.pac.prated55 ? 'Prated ' + x.pac.prated55 + ' kW' : '', x.etas].filter(Boolean).join(', '))}</option>`).join('')) + dlCache('pvChauds', () => chauds.slice(0, 1500).map(x => `<option value="${esc(x.ref)}">${esc([x.mq, chaudP(x) ? chaudP(x) + ' kW' : ''].filter(Boolean).join(', '))}</option>`).join(''));
   const siteH = `<h3>Données du site</h3><div class="grid g3">
-    <label class="f">Température extérieure de base (°C)${inp('psTb', site.tbase, 'ex. -7')}</label>
+    <label class="f">Température extérieure de base (°C)${inp('psTb', site.tbase, 'ex. -7')}${site.tbaseAuto ? '<span class="small muted">Reprise de la fiche du site.</span>' : ''}</label>
     <label class="f">Régime d'eau de départ (°C)${inp('psReg', site.regime, '35, 45, 55, 65')}</label>
-    <label class="f">Besoin de chauffage à Tbase (kW)${inp('psBes', site.besoin, 'déperditions')}</label>
+    <label class="f">Besoin de chauffage à Tbase (kW)${inp('psBes', site.besoin, 'déperditions, ou estimé automatiquement')}${site.besoinSrc ? `<span class="small" style="color:var(--color-warn,#8a5a00)">Estimation : ${esc(site.besoinSrc)}. À remplacer par les déperditions de la note de dimensionnement.</span>` : ''}</label>
     <label class="f">Puissance des PAC retenue pour R${sel('psMeth', [['prated', 'Prated climat moyen'], ['tbase', 'Puissance à Tbase au régime d\'eau']], P.methode || 'prated')}</label></div>
     <table class="tbl"><thead><tr><th>Chaudière existante</th><th>Référence</th><th class="r">Puissance utile (kW)</th><th>Énergie</th><th>Année</th><th></th></tr></thead><tbody>
     ${site.chaudieres.map((c, i) => `<tr><td><input data-pc="${i}.marque" value="${esc(c.marque || '')}" aria-label="Marque"></td><td><input data-pc="${i}.ref" value="${esc(c.ref || '')}" aria-label="Référence"></td><td><input data-pc="${i}.p" inputmode="decimal" value="${esc(c.p || '')}" aria-label="Puissance"></td><td>${sel('pce' + i, [['gaz', 'Gaz'], ['fioul', 'Fioul'], ['charbon', 'Charbon'], ['autre', 'Autre']], c.energie || 'gaz').replace('<select', `<select data-pc="${i}.energie"`)}</td><td><input data-pc="${i}.annee" inputmode="numeric" value="${esc(c.annee || '')}" aria-label="Année"></td><td><button class="btn s d" type="button" data-pcx="${i}">Retirer</button></td></tr>`).join('')}
@@ -189,13 +205,14 @@ const _tabDevis_pac = tabDevis;
 tabDevis = async function () {
   if (D && PAC_FICHES.includes(D.fiche) && D.pac && applyActive(D)) { const b = D.kwhManuel; syncKwh(D); if (b !== D.kwhManuel) { refreshCeeLine(); dirtyD(); } }
   if (D && PAC_FICHES.includes(D.fiche) && !window.CAT) await loadCat();
+  if (D && PAC_FICHES.includes(D.fiche)) { const st = siteOf(D), tb = (D.travaux || {}).tbase; if ((st.tbase === '' || st.tbase === undefined) && tb !== undefined && tb !== '') { st.tbase = String(tb); st.tbaseAuto = true; } }
   await _tabDevis_pac();
   if (!$('#pvBox')) return;
   const P = D.pac, site = siteOf(D), V = P.variantes, vOf = id => V.find(v => v.id === id);
   const redo = () => { applyActive(D); syncKwh(D); refreshCeeLine(); dirtyD(); tabDevis(); };
   if (P.active) { ['pacP', 'pacPch', 'pacEtas'].forEach(id => { const el = $('#' + id); if (el) { el.readOnly = true; el.title = 'Calculé par la variante retenue'; } }); }
   const on = (id, fn) => { const el = $('#' + id); if (el) el.onchange = () => { fn(el.value); redo(); }; };
-  on('psTb', v => site.tbase = v); on('psReg', v => site.regime = v); on('psBes', v => site.besoin = v); on('psMeth', v => P.methode = v);
+  on('psTb', v => { site.tbase = v; delete site.tbaseAuto; }); on('psReg', v => site.regime = v); on('psBes', v => { site.besoin = v; delete site.besoinSrc; }); on('psMeth', v => P.methode = v);
   $$('[data-pc]').forEach(el => el.onchange = () => { const [i, k] = el.dataset.pc.split('.'); site.chaudieres[+i][k] = el.value; redo(); });
   $$('[data-pcx]').forEach(b => b.onclick = () => { const i = +b.dataset.pcx; site.chaudieres.splice(i, 1); V.forEach(v => { v.conservees = (v.conservees || []).filter(x => x !== i).map(x => x > i ? x - 1 : x); }); redo(); });
   const pa = $('#pcAdd'); if (pa) pa.onclick = () => { site.chaudieres.push({ marque: '', ref: '', p: '', energie: 'gaz', annee: '' }); V.forEach(v => { if (v.config === 'hyb_cons') v.conservees = (v.conservees || []).concat(site.chaudieres.length - 1); }); redo(); };
@@ -208,7 +225,10 @@ tabDevis = async function () {
     else if (al) al.click(); else card.scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
   $$('[data-vpick]').forEach(b => b.onclick = () => { P.active = b.dataset.vpick; redo(); });
-  const p3 = $('#pv3'); if (p3) p3.onclick = () => { const r = propose3(D); if (!r.length) return toast('Renseignez d\'abord le besoin de chauffage à Tbase et le régime d\'eau'); if (V.length && !confirm(`Ajouter ${r.length} variantes proposées aux ${V.length} existantes ?`)) return; r.forEach(v => V.push(v)); if (!P.active) P.active = r[0].id; toast(r.length + ' variantes proposées : vérifiez le matériel avant de retenir'); redo(); };
+  const p3 = $('#pv3'); if (p3) p3.onclick = () => {
+    if (!pf(site.besoin)) { const e = besoinEstime(D); if (!e) return toast('Indiquez le nombre d\'appartements, la surface chauffée ou les chaudières existantes pour estimer le besoin'); site.besoin = String(e.kw); site.besoinSrc = e.src; }
+    if (!pf(site.regime)) site.regime = 55;
+    const r = propose3(D); if (!r.length) return toast('Aucune variante possible avec ces données'); if (V.length && !confirm(`Ajouter ${r.length} variantes proposées aux ${V.length} existantes ?`)) return; r.forEach(v => V.push(v)); if (!P.active) P.active = r[0].id; toast(r.length + ' variantes proposées : vérifiez le matériel avant de retenir'); redo(); };
   $$('[data-vnew]').forEach(b => b.onclick = () => { const v = newVariante(D, b.dataset.vnew); V.push(v); if (!P.active) P.active = v.id; redo(); });
   $$('[data-vn]').forEach(el => el.onchange = () => { vOf(el.dataset.vn).nom = el.value; dirtyD(); });
   $$('[data-vc]').forEach(el => el.onchange = () => { vOf(el.dataset.vc).config = el.value; redo(); });

@@ -12,7 +12,10 @@ if (typeof tabDevis === 'function') {
     sel.innerHTML = o('', 'Ajouter un article du catalogue…') + o('libre', 'Ligne libre')
       + (P.length ? `<optgroup label="Matériel ${esc(D.fiche)}">${P.map(p => o('p:' + p.ref, [p.mq, p.ref].filter(Boolean).join(' ') + (p.venteHT ? ', ' + euro(pf(p.venteHT)) + ' HT' : ''))).join('')}</optgroup>` : '')
       + (X.length ? `<optgroup label="Prestations ${esc(D.fiche)}">${X.map(x => o('x:' + x.k, x.t)).join('')}</optgroup>` : '')
-      + `<optgroup label="Tout le catalogue">${all.filter(p => !P.includes(p)).slice(0, 3000).map(p => o('p:' + p.ref, [p.mq, p.ref].filter(Boolean).join(' '))).join('')}${allPrestations().filter(x => !X.includes(x)).map(x => o('x:' + x.k, 'Prestation : ' + x.t)).join('')}</optgroup>`;
+      + '<optgroup label="Tout le catalogue" data-lazy="1"><option disabled>Chargement…</option></optgroup>';
+    // le catalogue complet (des milliers de lignes) n'est construit qu'à l'ouverture de la liste
+    const fill = () => { const g = sel.querySelector('optgroup[data-lazy]'); if (!g) return; g.removeAttribute('data-lazy'); g.innerHTML = all.filter(p => !P.includes(p)).slice(0, 3000).map(p => o('p:' + p.ref, [p.mq, p.ref].filter(Boolean).join(' '))).join('') + allPrestations().filter(x => !X.includes(x)).map(x => o('x:' + x.k, 'Prestation : ' + x.t)).join(''); };
+    sel.addEventListener('pointerdown', fill, { once: true }); sel.addEventListener('focus', fill, { once: true }); sel.addEventListener('keydown', fill, { once: true });
     sel.onchange = () => {
       const v = sel.value; if (!v) return;
       const L = D.devis.lines, i = L.findIndex(l => l.kind === 'cee'), at = i >= 0 ? i : L.length;

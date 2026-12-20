@@ -126,7 +126,7 @@ const BAT_SECT = [['hotel', 'Hôtellerie, restauration', 0.7], ['sante', 'Santé
 const ZI = { H1: 0, H2: 1, H3: 2 };
 function pacCalc(d) {
   const p = d.pac || {}, fiche = d.fiche, bar = fiche.startsWith('BAR'), out = { kwh: 0, base: 0, R: 1, coef: 1, alerts: [], detail: '' };
-  const zone = p.zone || (d.travaux || {}).zone || '', zi = ZI[zone];
+  const zone = p.zone || (d.travaux || {}).zone || CEE.zoneOf(CEE.depFromCP(cpOf(d))) || '', zi = ZI[zone];
   if (zi === undefined) { out.alerts.push(['warn', 'Zone climatique inconnue : renseignez le code postal des travaux ou choisissez la zone.']); return out; }
   const ppac = n(p.pPac), pch = n(p.pChauff), etas = n(p.etas), cop = n(p.cop), usage = p.usage || 'ch_ecs';
   const ratio = pch > 0 && ppac > 0 ? ppac / pch : 1; out.R = ratio < 0.4 ? Math.round(ratio * 1000) / 1000 : 1;
@@ -171,6 +171,18 @@ function syncKwh(d) {
 }
 function refreshCeeLine() { const L = (D.devis || {}).lines || [], i = L.findIndex(l => l.kind === 'cee'); if (i >= 0) L[i] = Object.assign(mdCeeLine(D), { id: L[i].id }); }
 
+
+/* ---------- Listes de suggestions (datalist) construites une seule fois par version du catalogue ----------
+   Les listes de milliers de références ne sont plus reconstruites à chaque champ modifié. */
+function dlKey() { const b = (window.CAT && CAT.produits) || [], ov = (S && S.produits) || {}; return b.length + '|' + Object.keys(ov).length + '|' + ((b[0] || {}).ref || '') + '|' + ((b[b.length - 1] || {}).ref || '') + '|' + (window.__prodStamp || 0); }
+function dlCache(id, build) {
+  let host = document.getElementById('dlHost'); if (!host) { host = document.createElement('div'); host.id = 'dlHost'; host.hidden = true; document.body.appendChild(host); }
+  const key = dlKey(); let el = document.getElementById(id);
+  if (el && el.parentNode !== host) { el.remove(); el = null; }
+  if (!el || el.dataset.k !== key) { if (!el) { el = document.createElement('datalist'); el.id = id; host.appendChild(el); } el.innerHTML = build(); el.dataset.k = key; }
+  return '';
+}
+
 /* ---------- Cartes de l'onglet devis ---------- */
 function sel(id, opts, v) { return `<select id="${id}">${opts.map(([k, l]) => `<option value="${esc(k)}" ${String(v ?? '') === String(k) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`; }
 function inp(id, v, ph) { return `<input id="${id}" inputmode="decimal" value="${esc(v ?? '')}" ${ph ? `placeholder="${esc(ph)}"` : ''}>`; }
@@ -193,14 +205,14 @@ function menageCard() {
 
 function pacCard() {
   const p = D.pac = D.pac || { usage: 'ch_ecs', temp: 'mt', energie: 'gaz', cdp: true, secteurBat: 'bureaux' }, bar = D.fiche.startsWith('BAR'), r = pacCalc(D);
-  const zone = p.zone || (D.travaux || {}).zone || '';
+  const zone = p.zone || (D.travaux || {}).zone || CEE.zoneOf(CEE.depFromCP(cpOf(D))) || '';
   const prods = (window.CAT && CAT.produits || []).filter(x => x.etas || x.cop);
   return `<div class="card" id="pacCard"><h2>Calcul ${esc(D.fiche)} : ${esc(FICHE_TITRE[D.fiche] || '')}</h2>
     <div class="grid g3">
       <label class="f">Usage de la PAC${sel('pacUsage', PAC_USAGES, p.usage)}</label>
       <label class="f">Température de la PAC${sel('pacTemp', [['mt', 'Moyenne ou haute température'], ['bt', 'Basse température']], p.temp)}</label>
       <label class="f">Zone climatique${sel('pacZone', [['', zone ? `${zone} (adresse des travaux)` : 'à choisir'], ['H1', 'H1'], ['H2', 'H2'], ['H3', 'H3']], p.zone || '')}</label>
-      ${prods.length ? `<label class="f">PAC du catalogue<input id="pacProd" list="pacProds" value="${esc(p.produit || '')}" placeholder="Référence Pixel" autocomplete="off"><datalist id="pacProds">${prods.slice(0, 1500).map(x => `<option value="${esc(x.ref)}">${esc([x.mq, x.etas ? 'ETAS ' + x.etas : '', x.pth ? x.pth : ''].filter(Boolean).join(', '))}</option>`).join('')}</datalist></label>` : ''}
+      ${prods.length ? `<label class="f">PAC du catalogue<input id="pacProd" list="pacProds" value="${esc(p.produit || '')}" placeholder="Référence Pixel" autocomplete="off">${dlCache('pacProds', () => prods.slice(0, 1500).map(x => `<option value="${esc(x.ref)}">${esc([x.mq, x.etas ? 'ETAS ' + x.etas : '', x.pth ? x.pth : ''].filter(Boolean).join(', '))}</option>`).join(''))}</label>` : ''}
       <label class="f">Nombre de PAC${inp('pacNb', p.nb, '1')}</label>
       <label class="f">ETAS de la PAC (%)${inp('pacEtas', p.etas, bar ? '≥ 111 %' : '')}</label>
       ${bar ? '' : `<label class="f">COP (PAC de plus de 400 kW)${inp('pacCop', p.cop)}</label>`}
