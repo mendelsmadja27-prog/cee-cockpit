@@ -11,7 +11,7 @@ const FICHES_CEE = {
     ['BAR-EN-106', 'Isolation de combles ou de toitures (outre-mer)'], ['BAR-EN-107', 'Isolation des murs (outre-mer)'], ['BAR-EN-108', 'Fermeture isolante', 'mi'],
     ['BAR-EN-109', 'Réduction des apports solaires par la toiture (outre-mer)'], ['BAR-EN-110', 'Fenêtre avec vitrage pariétodynamique', 'mi'],
     ['BAR-SE-104', 'Réglage des organes d\'équilibrage d\'une installation de chauffage'], ['BAR-SE-105', 'Contrat de performance énergétique Services'],
-    ['BAR-SE-106', 'Service de suivi des consommations d\'énergie'], ['BAR-SE-107', 'Abaissement de la température de retour vers un réseau de chaleur'],
+    ['BAR-EQ-115', 'Dispositif d\'affichage et d\'interprétation des consommations d\'énergie', 'mi'], ['BAR-SE-106', 'Service de suivi des consommations d\'énergie', 'mi'], ['BAR-SE-107', 'Abaissement de la température de retour vers un réseau de chaleur'],
     ['BAR-SE-108', 'Désembouage d\'un réseau hydraulique individuel de chauffage', 'mi'],
     ['BAR-TH-101', 'Chauffe-eau solaire individuel', 'mi'], ['BAR-TH-102', 'Chauffe-eau solaire collectif'], ['BAR-TH-110', 'Radiateur basse température', 'mi'],
     ['BAR-TH-111', 'Régulation par sonde de température extérieure'], ['BAR-TH-112', 'Appareil indépendant de chauffage au bois', 'mi'],

@@ -9,6 +9,7 @@
   function zoneOf(dep) {
     if (!dep) return '';
     dep = String(dep).toUpperCase();
+    if (/^97\d$/.test(dep)) return dep === '975' ? 'H1' : 'H3'; // outre-mer : H3, Saint-Pierre-et-Miquelon : H1 (arrêté du 22/12/2014)
     for (const z of Object.keys(ZONES)) if (ZONES[z].includes(dep)) return z;
     return '';
   }
