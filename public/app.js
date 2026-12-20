@@ -15,6 +15,19 @@ let S = null, LIST = [], VTS = [], D = null, VTDATA = null;
 let saveT = null, saveST = null;
 
 /* ---------- API ---------- */
+// envoi d'un fichier joint, en plusieurs morceaux s'il est lourd (40 Mo max)
+async function upFile(file, name, dossierId) {
+  if (file.size > 40e6) throw new Error(file.name + ' : trop lourd (40 Mo max)');
+  const dataUrl = await new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ko(new Error('Lecture du fichier impossible')); fr.readAsDataURL(file); });
+  const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1), PART = 4 * Math.ceil(700 * 1024 / 3) * 4, n = Math.max(1, Math.ceil(b64.length / PART));
+  let fid = '', url = '';
+  for (let i = 0; i < n; i++) {
+    const r = await api('upload-part', { body: { fid, i, part: b64.slice(i * PART, (i + 1) * PART), last: i === n - 1, name: name || file.name, type: file.type || 'application/octet-stream', size: file.size, dossierId: dossierId || (D && D.id) || '' } });
+    fid = r.fid; url = r.url;
+    if (n > 2 && typeof toast === 'function') toast(`Envoi de ${file.name} : ${Math.round((i + 1) / n * 100)} %`);
+  }
+  return url;
+}
 async function api(action, opts = {}) {
   const q = new URLSearchParams(Object.assign({ action }, opts.q || {}));
   const r = await fetch('/api/data?' + q, { method: opts.body ? 'POST' : 'GET', headers: { 'x-key': KEY, 'Content-Type': 'application/json' }, body: opts.body ? JSON.stringify(opts.body) : undefined });

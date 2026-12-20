@@ -1,4 +1,5 @@
-import { saveJSON, loadJSON, listLatest, removeKey, putFile, getFile, auth, hashKey, send, rid, validId, errMsg, hasRedis, redis, migrateBlobToRedis } from './_lib.js';
+import crypto from 'crypto';
+import { saveJSON, loadJSON, listLatest, removeKey, putFile, getFile, putFilePart, delFile, PART_SUB, auth, hashKey, send, rid, validId, errMsg, hasRedis, redis, migrateBlobToRedis } from './_lib.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '4.5mb' } } };
 
@@ -201,6 +202,22 @@ export default async function handler(req, res) {
       const safe = String(body.name || 'document').normalize('NFD').replace(/[^\w.\-]+/g, '_').slice(0, 80);
       const url = await putFile(`docs/${validId(body.dossierId) ? body.dossierId : 'divers'}/${safe}`, Buffer.from(m[2], 'base64'), m[1]);
       return send(res, 200, { ok: true, url });
+    }
+    if (a === 'upload-part' && req.method === 'POST') { // gros fichier : morceaux de 4 × 700 Ko
+      if (!can(me, 'upload')) return deny();
+      const i = Math.max(0, parseInt(body.i, 10) || 0), b64 = String(body.part || '');
+      if (!/^[A-Za-z0-9+/=]*$/.test(b64) || b64.length > PART_SUB * Math.ceil(700 * 1024 / 3) * 4) return send(res, 400, { error: 'fichier' });
+      if (i > 60) return send(res, 400, { error: 'Fichier trop lourd (40 Mo max)' });
+      const fid = i === 0 ? crypto.randomBytes(18).toString('base64url') : String(body.fid || '');
+      if (!/^[\w-]{20,40}$/.test(fid)) return send(res, 400, { error: 'fichier' });
+      const safe = String(body.name || 'document').normalize('NFD').replace(/[^\w.\-]+/g, '_').slice(0, 80);
+      await putFilePart(fid, i, b64, body.last ? { name: safe, type: String(body.type || 'application/octet-stream').slice(0, 100), size: +body.size || 0, path: `docs/${validId(body.dossierId) ? body.dossierId : 'divers'}/${safe}`, by: me.id } : null);
+      return send(res, 200, { ok: true, fid, url: body.last ? `/api/data?action=file&id=${fid}&n=${encodeURIComponent(safe)}` : '' });
+    }
+    if (a === 'unlink' && req.method === 'POST') {
+      if (!can(me, 'upload')) return deny();
+      const id = (/[?&]id=([\w-]{20,40})/.exec(String(body.url || '')) || [])[1]; if (id) await delFile(id);
+      return send(res, 200, { ok: true });
     }
     return send(res, 400, { error: 'Action inconnue' });
   } catch (e) {

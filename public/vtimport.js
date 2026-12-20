@@ -139,7 +139,7 @@ function vtxBind() {
       const doc = await vtxRead(files, step);
       step('Enregistrement du rapport dans le dossier…');
       const urls = [];
-      for (const f of files) { let u = ''; if (f.size <= 3.2e6) { try { u = (await api('upload', { body: { dataUrl: await vtxDataUrl(f), name: 'VT-externe-' + f.name, dossierId: D.id } })).url; } catch (_) { } } urls.push(u); }
+      for (const f of files) { let u = ''; try { u = await upFile(f, 'VT-externe-' + f.name, D.id); } catch (e) { toast(f.name + ' non enregistré : ' + e.message); } urls.push(u); }
       step('Lecture du rapport par l\'IA (20 à 60 secondes)…');
       const r = await fetch('/api/extract', { method: 'POST', headers: { 'x-key': KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: files.map(f => f.name).join(', '), text: doc.text, images: doc.images, fiche: D.fiche || '', typeOp: D.typeOp || '' }) });
       const d = await r.json().catch(() => ({}));

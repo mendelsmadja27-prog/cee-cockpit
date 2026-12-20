@@ -136,6 +136,21 @@ export async function putFile(path, buf, contentType) {
   const r = await put(path, buf, { access: 'public', addRandomSuffix: true, contentType });
   return r.url;
 }
+// envoi d'un gros fichier en plusieurs requêtes (une requête Vercel est limitée à 4,5 Mo)
+export const PART_SUB = 4;
+export async function putFilePart(fid, i, b64, meta) {
+  if (!hasRedis()) throw new Error('Stockage des fichiers indisponible');
+  const sub = Math.ceil(CHUNK / 3) * 4, cmds = [];
+  for (let k = 0; k * sub < b64.length; k++) cmds.push(['SET', `file:${fid}:${i * PART_SUB + k}`, b64.slice(k * sub, (k + 1) * sub)]);
+  for (let j = 0; j < cmds.length; j += 3) await redis(cmds.slice(j, j + 3));
+  if (meta) await redis([['SET', `file:${fid}`, JSON.stringify(Object.assign({ at: new Date().toISOString() }, meta, { n: i * PART_SUB + cmds.length }))]]);
+}
+export async function delFile(id) {
+  if (!hasRedis() || !/^[\w-]{20,40}$/.test(id || '')) return;
+  const [meta] = await redis([['GET', `file:${id}`]]); if (!meta) return;
+  const n = JSON.parse(meta).n || 0, keys = [`file:${id}`]; for (let i = 0; i < n; i++) keys.push(`file:${id}:${i}`);
+  await redis([['DEL', ...keys]]);
+}
 export async function getFile(id) {
   if (!hasRedis() || !/^[\w-]{20,40}$/.test(id || '')) return null;
   const [meta] = await redis([['GET', `file:${id}`]]); if (!meta) return null;
