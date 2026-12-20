@@ -121,9 +121,27 @@ export async function migrateBlobToRedis() {
   return { copies: n, echecs: fail, fichiersLus: all.length };
 }
 
+// Fichiers : base Redis quand elle est branchée (le stockage Blob du plan gratuit se bloque vite), sinon Blob.
+// Le fichier est découpé en morceaux de 700 Ko et servi par /api/data?action=file&id=… (identifiant non devinable).
+const CHUNK = 700 * 1024;
 export async function putFile(path, buf, contentType) {
+  if (hasRedis()) {
+    const id = crypto.randomBytes(18).toString('base64url'), name = String(path).split('/').pop();
+    const n = Math.max(1, Math.ceil(buf.length / CHUNK)), cmds = [];
+    for (let i = 0; i < n; i++) cmds.push(['SET', `file:${id}:${i}`, buf.subarray(i * CHUNK, (i + 1) * CHUNK).toString('base64')]);
+    for (let i = 0; i < cmds.length; i += 3) await redis(cmds.slice(i, i + 3));
+    await redis([['SET', `file:${id}`, JSON.stringify({ name, type: contentType || 'application/octet-stream', size: buf.length, n, path, at: new Date().toISOString() })]]);
+    return `/api/data?action=file&id=${id}&n=${encodeURIComponent(name)}`;
+  }
   const r = await put(path, buf, { access: 'public', addRandomSuffix: true, contentType });
   return r.url;
+}
+export async function getFile(id) {
+  if (!hasRedis() || !/^[\w-]{20,40}$/.test(id || '')) return null;
+  const [meta] = await redis([['GET', `file:${id}`]]); if (!meta) return null;
+  const m = JSON.parse(meta), keys = Array.from({ length: m.n }, (_, i) => ['GET', `file:${id}:${i}`]), parts = [];
+  for (let i = 0; i < keys.length; i += 3) parts.push(...await redis(keys.slice(i, i + 3)));
+  return { meta: m, buf: Buffer.concat(parts.map(b => Buffer.from(b || '', 'base64'))) };
 }
 
 export function isAdmin(req) {

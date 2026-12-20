@@ -1,4 +1,4 @@
-import { saveJSON, loadJSON, listLatest, removeKey, putFile, auth, hashKey, send, rid, validId, errMsg, hasRedis, redis, migrateBlobToRedis } from './_lib.js';
+import { saveJSON, loadJSON, listLatest, removeKey, putFile, getFile, auth, hashKey, send, rid, validId, errMsg, hasRedis, redis, migrateBlobToRedis } from './_lib.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '4.5mb' } } };
 
@@ -27,6 +27,15 @@ function slim(me, d) {
 }
 
 export default async function handler(req, res) {
+  if (req.query.action === 'file') { // fichier joint : lien direct, l'identifiant aléatoire sert de clé
+    try {
+      const f = await getFile(String(req.query.id || ''));
+      if (!f) return send(res, 404, { error: 'Fichier introuvable' });
+      res.setHeader('Content-Type', f.meta.type); res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+      res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(f.meta.name)}`); res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.statusCode = 200; return res.end(f.buf);
+    } catch (e) { return send(res, 500, { error: errMsg(e) }); }
+  }
   let me; try { me = await auth(req); } catch (e) { return send(res, 503, { error: errMsg(e) }); }
   if (!me) return send(res, 401, { error: 'Clé d\'accès invalide' });
   const a = req.query.action;
