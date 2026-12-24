@@ -201,6 +201,27 @@ export default async function handler(req, res) {
       if (!isFinite(la) || !isFinite(lo) || !lat || !lon) return send(res, 400, { error: 'Coordonnées manquantes' });
       return send(res, 200, await djuAt(la, lo, base, tb));
     }
+    if (type === 'pacagr') { // PAC agréées qualité et résilience industrielle (liste ADEME en données ouvertes, mise à jour mensuelle)
+      const t = String(req.query.pac || '').toLowerCase().startsWith('eau') ? '("Eau/Eau" OR "Eau glycolée/Eau" OR "Sol/Eau")' : '"Air/Eau"';
+      const qq = String(q || '').trim().slice(0, 80);
+      const F = { numero_dagrement: 'agr', fabricant: 'fab', marque: 'marque', gamme: 'gamme', modele: 'modele', reference_eprel_du_modele_code_defini_selon_le_reglement_delegue_ue_n8112013: 'eprel', reference_commerciale: 'ref', type_de_pompe_a_chaleur: 'type', configuration_de_la_pompe_a_chaleur: 'config', usages_couverts_par_la_pompe_a_chaleur: 'usages', type_de_fluide_frigorigene: 'fluide', puissance_thermique_nominale_prated_pour_lapplication_35c_kw: 'p35', puissance_thermique_nominale_prated_pour_lapplication_55c_kw: 'p55', coefficient_de_performance_saisonnier_scop_pour_lapplication_basse_temperature_35c: 'scop35', coefficient_de_performance_saisonnier_scop_pour_lapplication_moyenne_temperature_55c: 'scop55', efficacite_energetique_saisonniere_etas_en_percent_pour_lapplication_basse_temperature_35c: 'etas35', efficacite_energetique_saisonniere_etas_en_percent_pour_lapplication_moyenne_temperature_55c: 'etas55', pays_du_site_dassemblage: 'pays', demande_dagrement_transitoire: 'transitoire', date_de_debut_de_validite: 'debut', date_de_fin_de_validite_de_lagrement_transitoire: 'finTransitoire' };
+      const url = `https://data.ademe.fr/data-fair/api/v1/datasets/pac/lines?size=60&select=${Object.keys(F).join(',')}&qs=${encodeURIComponent('type_de_pompe_a_chaleur:' + t)}${qq ? '&q=' + encodeURIComponent(qq) : ''}&sort=marque,modele`;
+      const d = await j(url);
+      const rows = (d.results || []).map(r => { const o = {}; Object.entries(F).forEach(([k, v]) => { if (r[k] !== undefined && r[k] !== null && r[k] !== '') o[v] = r[k]; }); return o; });
+      return send(res, 200, { total: d.total || 0, rows, source: 'ADEME, liste des pompes à chaleur agréées (data.ademe.fr/datasets/pac)' });
+    }
+    if (type === 'eprel') { // fiche EPREL d'un modèle de dispositif de chauffage (règlement 811/2013) : ETAS et Prated par climat
+      const id = String(req.query.id || '').replace(/\D/g, '').slice(0, 12); if (!id) return send(res, 400, { error: 'référence EPREL' });
+      const r = await fetch('https://eprel.ec.europa.eu/api/products/spaceheaters/' + id, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } });
+      if (!r.ok) return send(res, r.status === 404 ? 404 : 502, { error: 'Fiche EPREL introuvable' });
+      const e = await r.json();
+      const K = ['eprelRegistrationNumber', 'supplierOrTrademark', 'modelIdentifier', 'category', 'type', 'lowTemperatureApplication', 'energyClass35', 'energyClass55', 'waterHeatingEnergyClass', 'loadProfile', 'noise', 'outdoorNoise', 'waterHeatingEnergyEfficiency',
+        'seasonalSpaceHeatingEnergyEfficiencyAverage35', 'seasonalSpaceHeatingEnergyEfficiencyCold35', 'seasonalSpaceHeatingEnergyEfficiencyWarm35', 'seasonalSpaceHeatingEnergyEfficiencyAverage55', 'seasonalSpaceHeatingEnergyEfficiencyCold55', 'seasonalSpaceHeatingEnergyEfficiencyWarm55',
+        'ratedHeatOutputAverage35', 'ratedHeatOutputCold35', 'ratedHeatOutputWarm35', 'ratedHeatOutputAverage55', 'ratedHeatOutputCold55', 'ratedHeatOutputWarm55'];
+      const o = {}; K.forEach(k => { if (e[k] !== undefined && e[k] !== null) o[k] = e[k]; });
+      o.fiche = `https://eprel.ec.europa.eu/screen/product/spaceheaters/${id}`;
+      return send(res, 200, o);
+    }
     if (type === 'grd') { // gestionnaires des réseaux d'électricité et de gaz de la commune du site (Agence ORE)
       const lo = +lon, la = +lat; let insee = String(req.query.insee || '').trim();
       if (!/^\w{5}$/.test(insee)) {
