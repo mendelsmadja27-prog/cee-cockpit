@@ -2,7 +2,7 @@
    Toute la liste ADEME est chargée (plus de limite à 60), filtrée et paginée dans le navigateur. Pour les modèles affichés,
    les données EPREL (ETAS et puissance par climat, classes, bruit, ECS) sont lues par lots et gardées 30 jours en base.
    Un clic sur un modèle ouvre sa fiche complète : toutes les données ADEME et toutes les données publiques EPREL. */
-const CA = { all: null, maj: '', loading: false, err: '', page: 0, per: 100, ep: {}, f: { q: '', type: 'air', regime: '55', p140: false, etasMin: '', pMin: '', pMax: '', ecs: '', marque: '', fluide: '', tri: 'marque' } };
+const CA = { all: null, maj: '', loading: false, err: '', page: 0, per: 100, ep: {}, km: null, f: { q: '', type: 'air', regime: '55', p140: false, kmOnly: false, etasMin: '', pMin: '', pMax: '', ecs: '', marque: '', fluide: '', tri: 'marque' } };
 const caK = () => CA.f.regime === '35' ? '35' : '55';
 const caNum = v => v === undefined || v === null || v === '' ? null : n(v);
 function caFiltered() {
@@ -18,6 +18,7 @@ function caFiltered() {
     if (f.ecs === 'oui' && !/sanitaire/i.test(r.usages || '')) return false;
     if (f.ecs === 'non' && /sanitaire/i.test(r.usages || '')) return false;
     if (f.marque && r.marque !== f.marque) return false;
+    if (f.kmOnly && !(CA.km && CA.km[r.agr])) return false;
     if (f.fluide && r.fluide !== f.fluide) return false;
     if (words.length) { const s = [r.marque, r.gamme, r.modele, r.ref, r.agr, r.fab, r.eprel].join(' ').toLowerCase(); if (!words.every(w => s.includes(w))) return false; }
     return true;
@@ -44,7 +45,7 @@ function caDraw(keepFocus) {
   const fluides = [...new Set(typeRows.map(r => r.fluide).filter(Boolean))].sort();
   const ep = id => CA.ep[id] || null;
   const row = (r, i) => { const e = ep(r.eprel), etas = caNum(r['etas' + k]);
-    return `<tr class="carow" data-cai="${CA.page * CA.per + i}" tabindex="0"><td><b>${esc([r.marque, r.gamme].filter(Boolean).join(' '))}</b><div>${esc(r.modele || '')}</div><div class="muted">${esc(r.ref || '')}</div></td>
+    return `<tr class="carow" data-cai="${CA.page * CA.per + i}" tabindex="0"><td><b>${esc([r.marque, r.gamme].filter(Boolean).join(' '))}</b><div>${esc(r.modele || '')}</div><div class="muted">${esc(r.ref || '')}</div>${CA.km && CA.km[r.agr] ? '<span class="pill i" title="Données Keymark disponibles">Keymark</span>' : ''}</td>
       <td class="nw">${esc(r.agr || '')}${r.transitoire ? '<div><span class="pill w">transitoire</span></div>' : ''}</td>
       <td class="r nw">${r['p' + k] ?? '—'} kW${e && !e.absent ? `<div class="muted">froid ${e['ratedHeatOutputCold' + k] ?? '—'}, chaud ${e['ratedHeatOutputWarm' + k] ?? '—'}</div>` : ''}</td>
       <td class="r nw"><b>${etas ?? '—'} %</b>${etas >= 140 ? ' <span class="pill g">≥ 140</span>' : ''}${e && !e.absent ? `<div class="muted">froid ${e['seasonalSpaceHeatingEnergyEfficiencyCold' + k] ?? '—'}, chaud ${e['seasonalSpaceHeatingEnergyEfficiencyWarm' + k] ?? '—'}</div>` : ''}</td>
@@ -64,17 +65,19 @@ function caDraw(keepFocus) {
       <label class="f">Fluide${sel('caFl', [['', 'Tous']].concat(fluides.map(m => [m, m])), f.fluide)}</label>
       <label class="f">Trier par${sel('caTri', [['marque', 'Marque et modèle'], ['etas', 'ETAS décroissant'], ['p', 'Puissance croissante'], ['scop', 'SCOP décroissant']], f.tri)}</label>
     </div>
-    <label class="pchk" style="margin:var(--space-2) 0"><input type="checkbox" id="caP140" ${f.p140 ? 'checked' : ''}> ETAS d'au moins 140 % à ${k} °C (palier supérieur du forfait BAR-TH-171)</label>
+    <div class="row" style="gap:var(--space-4);margin:var(--space-2) 0"><label class="pchk"><input type="checkbox" id="caP140" ${f.p140 ? 'checked' : ''}> ETAS d'au moins 140 % à ${k} °C, climat moyen (palier supérieur du forfait BAR-TH-171)</label>
+      <label class="pchk"><input type="checkbox" id="caKm" ${f.kmOnly ? 'checked' : ''}> Seulement les modèles avec données Keymark${CA.km ? ' (' + fnum(Object.keys(CA.km).length) + ')' : ''}</label></div>
     ${CA.loading ? '<p class="small muted">Chargement de la liste ADEME…</p>' : CA.err ? `<div class="alert bad small">${esc(CA.err)}</div>` : `
     <div class="row" style="justify-content:space-between;align-items:center"><p class="small muted" style="margin:0">${fnum(L.length)} modèle(s)${L.length > CA.per ? `, ${CA.page * CA.per + 1} à ${Math.min(L.length, (CA.page + 1) * CA.per)}` : ''}</p>
       ${pages > 1 ? `<div class="row" style="gap:6px"><button class="btn s" type="button" id="caPrev" ${CA.page ? '' : 'disabled'}>Précédents</button><span class="small">Page ${CA.page + 1} / ${pages}</span><button class="btn s" type="button" id="caNext" ${CA.page < pages - 1 ? '' : 'disabled'}>Suivants</button></div>` : ''}</div>
-    <div style="overflow-x:auto"><table class="tbl small catbl"><thead><tr><th>Marque, modèle, référence</th><th>Agrément</th><th class="r">Puissance ${k} °C</th><th class="r">ETAS ${k} °C</th><th class="r">SCOP ${k}</th><th>Classe, bruit</th><th>Fluide, usage</th><th></th></tr></thead><tbody>${R.map(row).join('') || '<tr><td colspan="8" class="muted">Aucun modèle ne correspond aux filtres.</td></tr>'}</tbody></table></div>`}
+    <div style="overflow-x:auto"><table class="tbl small catbl"><thead><tr><th>Marque, modèle, référence</th><th>Agrément</th><th class="r">Puissance ${k} °C</th><th class="r">ETAS ${k} °C<div class="muted" style="font-weight:400">climat moyen = valorisation</div></th><th class="r">SCOP ${k}</th><th>Classe, bruit</th><th>Fluide, usage</th><th></th></tr></thead><tbody>${R.map(row).join('') || '<tr><td colspan="8" class="muted">Aucun modèle ne correspond aux filtres.</td></tr>'}</tbody></table></div>`}
   </div>`);
   const set = (key, v) => { CA.f[key] = v; CA.page = 0; caDraw(); caLoadEprel(caFiltered().slice(0, CA.per)); };
   const q = $('#caQ'); q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(() => set('q', q.value.trim()), 250); };
   [['caType', 'type'], ['caReg', 'regime'], ['caMq', 'marque'], ['caEcs', 'ecs'], ['caFl', 'fluide'], ['caTri', 'tri']].forEach(([id, key]) => { $('#' + id).onchange = e => { if (key === 'type') { CA.f.marque = ''; CA.f.fluide = ''; } set(key, e.target.value); }; });
   [['caPmin', 'pMin'], ['caPmax', 'pMax'], ['caEmin', 'etasMin']].forEach(([id, key]) => { $('#' + id).onchange = e => set(key, e.target.value.replace(',', '.')); });
   $('#caP140').onchange = e => set('p140', e.target.checked);
+  $('#caKm').onchange = e => set('kmOnly', e.target.checked);
   const pv = $('#caPrev'), nx = $('#caNext');
   if (pv) pv.onclick = () => { CA.page--; caDraw(); caLoadEprel(caFiltered().slice(CA.page * CA.per, (CA.page + 1) * CA.per)); $('#caAdeme').scrollIntoView(); };
   if (nx) nx.onclick = () => { CA.page++; caDraw(); caLoadEprel(caFiltered().slice(CA.page * CA.per, (CA.page + 1) * CA.per)); $('#caAdeme').scrollIntoView(); };
@@ -123,7 +126,8 @@ async function caSheet(r) {
     <h3>Performances par climat (EPREL)</h3>${e ? clim : `<p class="small muted">${r.eprel ? 'Fiche EPREL indisponible' + (err ? ' : ' + esc(err) : '') : 'Pas de référence EPREL pour ce modèle.'}</p>`}
     ${e ? `<h3>Toutes les données EPREL</h3><table class="kv small">${epRows}</table>
       <div class="row" style="margin-top:var(--space-2)"><a class="btn s" href="https://eprel.ec.europa.eu/screen/product/spaceheaters/${esc(r.eprel)}" target="_blank" rel="noopener">Ouvrir sur EPREL</a></div>` : ''}
-    <p class="small muted" style="margin-top:var(--space-3)">Non publiés par l'ADEME ni EPREL : dimensions, poids (à vide et en eau), puissance et COP à chaque température extérieure (dont la puissance réelle à Tbase), plages de fonctionnement, débits et raccordements. Ils viennent de la fiche technique du fabricant ou du certificat Keymark.</p>`;
+    ${caKeymarkHtml(r)}
+    <p class="small muted" style="margin-top:var(--space-3)">Non publiés par l'ADEME, EPREL ni Keymark : dimensions, poids (à vide et en eau), puissance mesurée à chaque température extérieure, débits et raccordements : ils viennent de la fiche technique du fabricant. La valorisation CEE retient toujours l'ETAS du climat moyen.</p>`;
 }
 
 /* ---------- Onglet ---------- */
@@ -132,6 +136,7 @@ async function catAdeme() {
     CA.loading = true; CA.err = ''; caDraw();
     try { const r = await lookup('pacall', {}); CA.all = r.rows; CA.maj = r.maj; } catch (e) { CA.err = 'Liste ADEME indisponible : ' + e.message; }
     CA.loading = false;
+    if (!CA.km) lookup('keymark', {}).then(r => { CA.km = r.data || {}; CA.kmSrc = r.source; if ($('#caAdeme')) caDraw(true); }).catch(() => { CA.km = {}; });
   }
   caDraw(); caLoadEprel(caFiltered().slice(CA.page * CA.per, (CA.page + 1) * CA.per));
 }
@@ -159,3 +164,21 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #caSheet h3{margin:var(--space-4,18px) 0 var(--space-2,8px);font-size:15px}
 #caSheet table.kv td:first-child{width:48%;color:var(--color-muted)}
 </style>`);
+
+/* ---------- Données Keymark d'un modèle ---------- */
+function caKeymarkHtml(r) {
+  const d = CA.km && CA.km[r.agr];
+  if (!CA.km) return '<h3>Données Keymark</h3><p class="small muted">Chargement des données Keymark…</p>';
+  if (!d) return '<h3>Données Keymark</h3><p class="small muted">Ce modèle n\'a pas été retrouvé dans le jeu de données Keymark ouvert (base de mars 2026, rapprochement par nom de modèle).</p>';
+  const clim = [['A', 'Moyen (−10 °C), valorisation CEE'], ['C', 'Froid (−22 °C)'], ['W', 'Chaud (+2 °C)']];
+  const reg = k => { const rows = clim.filter(([c]) => d.p[k + c]); if (!rows.length) return '';
+    return `<h4 style="margin:var(--space-3) 0 4px">Régime ${k} °C</h4><table class="tbl small"><thead><tr><th>Climat</th><th class="r">Pdesign</th><th class="r">T bivalente</th><th class="r">T limite (TOL)</th><th class="r">Puissance PAC à Tbiv*</th><th class="r">SCOP</th><th class="r">ETAS</th></tr></thead><tbody>
+      ${rows.map(([c, l]) => { const [pd, tb, tol, scop, eta] = d.p[k + c], tdes = c === 'A' ? -10 : c === 'C' ? -22 : 2, ptb = pd != null && tb != null ? Math.round(pd * (16 - tb) / (16 - tdes) * 10) / 10 : null;
+        return `<tr><td>${l}</td><td class="r">${pd ?? '—'} kW</td><td class="r">${tb ?? '—'} °C</td><td class="r">${tol ?? '—'} °C</td><td class="r">${ptb ?? '—'} kW</td><td class="r">${scop ?? '—'}</td><td class="r">${eta ?? '—'} %</td></tr>`; }).join('')}</tbody></table>
+      ${(d.cop && d.cop[k]) ? `<table class="tbl small" style="margin-top:6px"><thead><tr><th>Point d'essai (climat moyen)</th>${d.cop[k].map(p => `<th class="r">${p[0]} °C${p[3] === 'b' ? ' (biv.)' : p[3] === 'o' ? ' (TOL)' : ''}</th>`).join('')}</tr></thead><tbody>
+        <tr><td>Température de départ d'eau</td>${d.cop[k].map(p => `<td class="r">${p[1] ?? '—'} °C</td>`).join('')}</tr><tr><td>COP</td>${d.cop[k].map(p => `<td class="r"><b>${p[2] ?? '—'}</b></td>`).join('')}</tr></tbody></table>` : ''}`; };
+  return `<h3>Données Keymark ${d.how === 'exact' ? '' : '<span class="pill w">rapprochement approché</span>'}</h3>
+    <p class="small muted">Modèle Keymark : ${esc(d.m)} · ${esc(d.n)}${d.s && d.s !== d.n ? ' (' + esc(d.s) + ')' : ''}. Source : ${esc(CA.kmSrc || 'Heat Pump KEYMARK, jeu de données ouvert')}.</p>
+    ${reg('55')}${reg('35')}
+    <p class="small muted">* Puissance que la PAC fournit seule à la température bivalente, déduite de la charge de dimensionnement (EN 14825 : Pdesign × (16 − Tbiv) / (16 − T de conception)). En dessous de Tbiv, l'appoint complète. Si la température de base du site est au-dessus de Tbiv, la PAC couvre seule la charge de dimensionnement à Tbase.</p>`;
+}
