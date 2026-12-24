@@ -1,4 +1,4 @@
-import { auth, send } from './_lib.js';
+import { auth, send, redis, hasRedis } from './_lib.js';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 
@@ -201,6 +201,18 @@ export default async function handler(req, res) {
       if (!isFinite(la) || !isFinite(lo) || !lat || !lon) return send(res, 400, { error: 'Coordonnées manquantes' });
       return send(res, 200, await djuAt(la, lo, base, tb));
     }
+    if (type === 'pacall') { // liste ADEME complète (toutes les PAC agréées), gardée 6 h en mémoire
+      if (!PAC_ALL.rows || Date.now() - PAC_ALL.at > 6 * 3600e3) {
+        const d = await j(`https://data.ademe.fr/data-fair/api/v1/datasets/pac/lines?size=10000&select=${Object.keys(PAC_F).join(',')}`);
+        PAC_ALL.rows = (d.results || []).map(pacRow); PAC_ALL.at = Date.now(); PAC_ALL.total = d.total;
+        try { const m = await j('https://data.ademe.fr/data-fair/api/v1/datasets/pac'); PAC_ALL.maj = m.dataUpdatedAt || m.updatedAt || ''; } catch (_) { }
+      }
+      return send(res, 200, { rows: PAC_ALL.rows, total: PAC_ALL.total, maj: PAC_ALL.maj || '', source: 'ADEME, liste des pompes à chaleur agréées (data.ademe.fr/datasets/pac)' });
+    }
+    if (type === 'eprelbatch') { // données EPREL de plusieurs modèles, gardées 30 jours dans la base
+      const ids = [...new Set(String(req.query.ids || '').split(',').map(x => x.replace(/\D/g, '')).filter(Boolean))].slice(0, 60);
+      return send(res, 200, await eprelMany(ids, false));
+    }
     if (type === 'pacagr') { // PAC agréées qualité et résilience industrielle (liste ADEME en données ouvertes, mise à jour mensuelle)
       const t = String(req.query.pac || '').toLowerCase().startsWith('eau') ? '("Eau/Eau" OR "Eau glycolée/Eau" OR "Sol/Eau")' : '"Air/Eau"';
       const qq = String(q || '').trim().slice(0, 80);
@@ -212,6 +224,7 @@ export default async function handler(req, res) {
     }
     if (type === 'eprel') { // fiche EPREL d'un modèle de dispositif de chauffage (règlement 811/2013) : ETAS et Prated par climat
       const id = String(req.query.id || '').replace(/\D/g, '').slice(0, 12); if (!id) return send(res, 400, { error: 'référence EPREL' });
+      if (req.query.full) { const m = await eprelMany([id], true); if (!m[id]) return send(res, 404, { error: 'Fiche EPREL introuvable' }); return send(res, 200, m[id]); }
       const r = await fetch('https://eprel.ec.europa.eu/api/products/spaceheaters/' + id, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } });
       if (!r.ok) return send(res, r.status === 404 ? 404 : 502, { error: 'Fiche EPREL introuvable' });
       const e = await r.json();
@@ -344,4 +357,35 @@ async function grdAt(insee) {
     elec: [r.code_grd_elec_1, r.code_grd_elec_2].map(c => one(c, 'E')).filter(Boolean),
     gaz: [r.code_grd_gaz_1, r.code_grd_gaz_2, r.code_grd_gaz_3].map(c => one(c, 'G')).filter(Boolean),
     source: 'Agence ORE, distributeurs d\'énergie par commune et référentiel des distributeurs' };
+}
+
+/* ---------- PAC agréées ADEME + EPREL ---------- */
+const PAC_F = { numero_dagrement: 'agr', fabricant: 'fab', marque: 'marque', gamme: 'gamme', modele: 'modele', reference_eprel_du_modele_code_defini_selon_le_reglement_delegue_ue_n8112013: 'eprel', reference_commerciale: 'ref', certification: 'certif', certificateur: 'certificateur', numero_de_certificat: 'numCertif', date_de_fin_de_validite_du_certificat: 'finCertif', type_de_pompe_a_chaleur: 'type', configuration_de_la_pompe_a_chaleur: 'config', usages_couverts_par_la_pompe_a_chaleur: 'usages', type_de_fluide_frigorigene: 'fluide', puissance_thermique_nominale_prated_pour_lapplication_35c_kw: 'p35', puissance_thermique_nominale_prated_pour_lapplication_55c_kw: 'p55', coefficient_de_performance_saisonnier_scop_pour_lapplication_basse_temperature_35c: 'scop35', coefficient_de_performance_saisonnier_scop_pour_lapplication_moyenne_temperature_55c: 'scop55', efficacite_energetique_saisonniere_etas_en_percent_pour_lapplication_basse_temperature_35c: 'etas35', efficacite_energetique_saisonniere_etas_en_percent_pour_lapplication_moyenne_temperature_55c: 'etas55', pays_du_site_dassemblage: 'pays', adresse: 'adresseSite', code_postal: 'cpSite', ville: 'villeSite', demande_dagrement_transitoire: 'transitoire', date_de_debut_de_validite: 'debut', date_de_fin_de_validite_de_lagrement_transitoire: 'finTransitoire' };
+const PAC_ALL = { rows: null, at: 0 };
+function pacRow(r) { const o = {}; Object.entries(PAC_F).forEach(([k, v]) => { if (r[k] !== undefined && r[k] !== null && r[k] !== '') o[v] = r[k]; }); return o; }
+// champs EPREL utiles en liste (le reste est gardé pour la fiche complète)
+const EP_SHORT = ['supplierOrTrademark', 'modelIdentifier', 'category', 'lowTemperatureApplication', 'energyClass35', 'energyClass55', 'waterHeatingEnergyClass', 'loadProfile', 'noise', 'outdoorNoise', 'waterHeatingEnergyEfficiency',
+  'seasonalSpaceHeatingEnergyEfficiencyAverage35', 'seasonalSpaceHeatingEnergyEfficiencyCold35', 'seasonalSpaceHeatingEnergyEfficiencyWarm35', 'seasonalSpaceHeatingEnergyEfficiencyAverage55', 'seasonalSpaceHeatingEnergyEfficiencyCold55', 'seasonalSpaceHeatingEnergyEfficiencyWarm55',
+  'ratedHeatOutputAverage35', 'ratedHeatOutputCold35', 'ratedHeatOutputWarm35', 'ratedHeatOutputAverage55', 'ratedHeatOutputCold55', 'ratedHeatOutputWarm55', 'onMarketStartDate'];
+async function eprelFetch(id) {
+  const r = await fetch('https://eprel.ec.europa.eu/api/products/spaceheaters/' + id, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } });
+  if (!r.ok) return r.status === 404 ? { absent: true } : null;
+  const e = await r.json(), o = {};
+  Object.entries(e).forEach(([k, v]) => { if (v === null || v === '' || (Array.isArray(v) && !v.length)) return; if (typeof v === 'object' && !Array.isArray(v)) return; if (/Image|generatedLabels|importedOn|blocked|visibleToUkMsa|TS$|Gj/.test(k)) return; o[k] = v; });
+  return o;
+}
+async function eprelMany(ids, full) {
+  const out = {}; if (!ids.length) return out;
+  let cached = [];
+  if (hasRedis()) { try { cached = await redis(ids.map(id => ['GET', 'eprel:' + id])); } catch (_) { cached = []; } }
+  const miss = [];
+  ids.forEach((id, i) => { const c = cached[i]; if (c) { try { out[id] = JSON.parse(c); } catch (_) { miss.push(id); } } else miss.push(id); });
+  const save = [];
+  for (let i = 0; i < miss.length; i += 10) {
+    const part = await Promise.all(miss.slice(i, i + 10).map(id => eprelFetch(id).catch(() => null)));
+    part.forEach((o, k) => { const id = miss[i + k]; if (!o) return; out[id] = o; save.push(['SET', 'eprel:' + id, JSON.stringify(o), 'EX', String(30 * 86400)]); });
+  }
+  if (save.length && hasRedis()) { try { for (let i = 0; i < save.length; i += 20) await redis(save.slice(i, i + 20)); } catch (_) { } }
+  if (!full) Object.keys(out).forEach(id => { const o = out[id], s = {}; if (o.absent) { out[id] = o; return; } EP_SHORT.forEach(k => { if (o[k] !== undefined) s[k] = o[k]; }); out[id] = s; });
+  return out;
 }
