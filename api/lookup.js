@@ -423,7 +423,7 @@ function csvRows(txt) {
   const h = rows.shift() || []; return rows.map(r => Object.fromEntries(h.map((k, i) => [k.trim(), r[i]])));
 }
 async function keymarkBuild() {
-  const r = await fetch(KM_URL); if (!r.ok) throw new Error('Keymark : ' + r.status);
+  const r = await fetch(KM_URL, { headers: { 'User-Agent': 'Mozilla/5.0 (cee-cockpit)', Accept: '*/*' } }); if (!r.ok) throw new Error('Keymark : ' + r.status);
   const z = unzipEntries(Buffer.from(await r.arrayBuffer()));
   const get = k => { const e = Object.keys(z).find(x => x.endsWith(k)); return e ? z[e]().toString('utf8') : ''; };
   const sc = csvRows(get('scop_batch_airwater_complete.csv')), tr = csvRows(get('cop_training_data.csv'));
