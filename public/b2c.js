@@ -1,0 +1,141 @@
+/* ---------- Clients particuliers (B2C) ----------
+   Un particulier n'a ni SIRET ni Kbis : on lui demande nom, prénom, e-mail, téléphone, adresse. Les revenus se calculent à
+   partir d'un ou plusieurs avis d'imposition (couple non marié, plusieurs foyers fiscaux dans le logement), avec la catégorie
+   CEE qui en découle. On coche propriétaire ou locataire et la résidence principale. Justificatifs : justificatif de domicile
+   pour tout le monde (indispensable si l'avis n'est pas à l'adresse des travaux), acte notarié pour un propriétaire en lieu-dit,
+   taxe foncière pour les autres propriétaires. Les fichiers vont dans les pièces du dossier (D.docs). */
+const isB2C = d => !!d && (!!(d.client || {}).particulier || d.secteur === 'maison' || ['maison', 'renov_maison', 'ampleur'].includes(d.typeOp));
+
+/* ---------- Fiche client : particulier ---------- */
+function b2cClientCard() {
+  const c = D.client = D.client || {};
+  const fld = (k, l, o = {}) => `<label class="f${o.wide ? ' wide' : ''}">${l}<input data-pc="${k}" value="${esc(c[k] || '')}"${o.type ? ` type="${o.type}"` : ''} autocomplete="off"></label>`;
+  return `<div class="card" id="b2cCard"><div class="row"><h2 style="flex:1">Client particulier</h2><button class="btn s" type="button" id="b2cOff">C'est une entreprise ou une copropriété</button></div>
+    <p class="sub">Pas de SIRET pour un particulier : coordonnées du bénéficiaire, puis ses revenus dans l'onglet Devis.</p>
+    <div class="grid">
+      <label class="f">Civilité${sel('pcCiv', [['', '—'], ['Mme', 'Madame'], ['M.', 'Monsieur'], ['Mme et M.', 'Madame et Monsieur']], c.civilite || '')}</label>
+      ${fld('prenom', 'Prénom')}${fld('nom', 'Nom')}
+      ${fld('email', 'E-mail', { type: 'email' })}${fld('tel', 'Téléphone', { type: 'tel' })}${fld('tel2', 'Autre téléphone', { type: 'tel' })}
+      ${fld('adressePostale', 'Adresse postale (si différente des travaux)', { wide: 1 })}
+      ${fld('coBenef', 'Co-bénéficiaire (conjoint, indivisaire)', { wide: 1 })}
+    </div></div>`;
+}
+function b2cSyncRaison() { const c = D.client; const nm = [c.civilite, c.prenom, (c.nom || '').toUpperCase()].filter(Boolean).join(' ').trim(); if (nm) c.raison = nm; }
+function b2cPutClient() {
+  if (!D || !$('#tab')) return;
+  const ent = $$('#tab .card').find(c => /^Entreprise cliente/.test(((c.querySelector('h2') || {}).textContent || '').trim()));
+  if (!ent) return;
+  if (!isB2C(D)) {
+    if (!ent.querySelector('#b2cOn')) ent.querySelector('h2').insertAdjacentHTML('afterend', '<p class="small"><button class="btn s" type="button" id="b2cOn">Le client est un particulier</button></p>');
+    $('#b2cOn').onclick = () => { D.client.particulier = true; dirtyD(); rerender(); };
+    return;
+  }
+  ent.outerHTML = b2cClientCard();
+  const cc = $('#cliContact'); if (cc) cc.remove(); // l'interlocuteur est le particulier lui-même
+  $$('[data-pc]').forEach(el => el.oninput = () => { D.client[el.dataset.pc] = el.value; b2cSyncRaison(); dirtyD(); });
+  $('#pcCiv').onchange = e => { D.client.civilite = e.target.value; b2cSyncRaison(); dirtyD(); };
+  $('#b2cOff').onclick = () => { D.client.particulier = false; if (D.secteur === 'maison') toast('Le secteur du dossier reste « maison individuelle » : changez l\'opération si besoin.'); dirtyD(); rerender(); };
+}
+
+/* ---------- Revenus : un ou plusieurs avis d'imposition ---------- */
+function foyerOf(d) {
+  const m = d.menage = d.menage || {};
+  const k = m.statut === 'bailleur' || m.statut === 'locataire' ? 'locataire' : 'proprietaire';
+  const x = m[k] = m[k] || {}; x.avis = x.avis || [];
+  return { m, k, x };
+}
+function b2cTotal(x) { const L = x.avis || []; if (!L.length) return; x.rfr = String(L.reduce((s, a) => s + n(a.rfr), 0)); }
+const _menageCardB = typeof menageCard === 'function' ? menageCard : null;
+menageCard = function () {
+  const { m, k, x } = foyerOf(D), cpT = cpOf(D);
+  if (!x.avis.length && (x.rfr || x.nom)) x.avis.push({ nom: x.nom || '', annee: '', rfr: x.rfr || '', parts: '', memeAdresse: true });
+  if (!x.avis.length) x.avis.push({ nom: '', annee: String(new Date().getFullYear() - 1), rfr: '', parts: '', memeAdresse: true });
+  b2cTotal(x);
+  const cat = categorieMenage(x, cpT), idf = IDF.includes(CEE.depFromCP(cpT));
+  const st = m.statut || 'occupant', proprio = st !== 'locataire';
+  const docs = D.docs = D.docs || {};
+  const up = (key, lab) => { const d = docs[key] || {}; return `<div class="b2cdoc"><span>${lab}</span>${d.url ? `<a class="btn s" href="${esc(d.url)}" target="_blank" rel="noopener">Ouvrir</a>` : '<span class="pill w">à fournir</span>'}<label class="btn s">${d.url ? 'Remplacer' : 'Téléverser'}<input type="file" class="hide" data-b2cup="${key}" accept=".pdf,image/*"></label></div>`; };
+  const avisRows = x.avis.map((a, i) => `<tr><td><input data-av="${i}.nom" value="${esc(a.nom || '')}" placeholder="Déclarant(s)" aria-label="Déclarant"></td><td><input data-av="${i}.annee" value="${esc(a.annee || '')}" inputmode="numeric" style="width:80px" aria-label="Année des revenus"></td><td><input data-av="${i}.rfr" value="${esc(a.rfr ?? '')}" inputmode="decimal" style="width:120px" aria-label="Revenu fiscal de référence"></td><td><input data-av="${i}.parts" value="${esc(a.parts || '')}" inputmode="decimal" style="width:70px" aria-label="Nombre de parts"></td>
+    <td><label class="pchk"><input type="checkbox" data-av="${i}.memeAdresse" ${a.memeAdresse !== false ? 'checked' : ''}> à l'adresse des travaux</label></td>
+    <td class="nw">${(docs['avis' + i] || {}).url ? `<a class="btn s" href="${esc(docs['avis' + i].url)}" target="_blank" rel="noopener">Avis</a>` : ''}<label class="btn s">${(docs['avis' + i] || {}).url ? 'Remplacer' : 'Joindre l\'avis'}<input type="file" class="hide" data-b2cup="avis${i}" accept=".pdf,image/*"></label>${x.avis.length > 1 ? ` <button class="btn s d" type="button" data-avdel="${i}" aria-label="Retirer cet avis">Retirer</button>` : ''}</td></tr>`).join('');
+  const horsAdresse = x.avis.some(a => a.memeAdresse === false);
+  return `<div class="card" id="mnCard"><h2>Bénéficiaire particulier : logement et revenus</h2>
+    <p class="sub">Plafonds 2026 ${idf ? 'Île-de-France' : 'hors Île-de-France'}${cpT ? '' : ' (code postal des travaux à renseigner)'}. Un logement loué : ce sont les revenus du locataire qui comptent.</p>
+    <div class="grid g3"><label class="f">Le bénéficiaire est${sel('mnStatut', [['occupant', 'Propriétaire occupant'], ['locataire', 'Locataire'], ['bailleur', 'Propriétaire bailleur (logement loué)']], st)}</label>
+      <label class="f">Résidence principale${sel('mnRP', [['oui', 'Oui, résidence principale'], ['non', 'Non, résidence secondaire']], m.rp || 'oui')}</label>
+      <label class="f">Logement de plus de 2 ans${sel('mnAge', [['oui', 'Oui'], ['non', 'Non']], m.plus2ans || 'oui')}</label>
+      <label class="f">Personnes dans le foyer<input data-mn="${k}.personnes" inputmode="numeric" value="${esc(x.personnes || '')}"></label>
+      ${proprio ? `<label class="f">Adresse en lieu-dit (sans numéro de voie)${sel('mnLieuDit', [['', 'Non'], ['1', 'Oui']], m.lieuDit ? '1' : '')}</label>` : ''}</div>
+    ${m.rp === 'non' ? '<div class="alert bad small">Résidence secondaire : la plupart des fiches résidentielles et toutes les bonifications PAC exigent une résidence principale.</div>' : ''}
+    <h3>Avis d'imposition ${st === 'bailleur' ? 'du locataire' : ''}</h3>
+    <p class="small muted">Un avis par foyer fiscal vivant dans le logement (ex. couple non marié : deux avis). Le revenu fiscal de référence retenu est la somme des avis.</p>
+    <div style="overflow-x:auto"><table class="tbl small"><thead><tr><th>Déclarant(s)</th><th>Revenus de</th><th>Revenu fiscal de référence (€)</th><th>Parts</th><th>Adresse</th><th></th></tr></thead><tbody>${avisRows}</tbody></table></div>
+    <button class="btn s" type="button" id="avAdd" style="margin-top:6px">Ajouter un avis d'imposition</button>
+    <div class="alert ${cat ? (isPrecaire(cat) ? 'ok' : 'info') : 'warn'} small" style="margin-top:var(--space-3)">${cat ? `Revenu fiscal de référence total : <b>${fnum(n(x.rfr))} €</b> pour ${x.personnes} personne(s). Catégorie CEE : <b>${CAT_LAB[cat]}</b> (plafonds ${fnum(plafond('tresModeste', idf, x.personnes))} € très modeste, ${fnum(plafond('precarite', idf, x.personnes))} € modeste, ${fnum(plafond('intermediaire', idf, x.personnes))} € intermédiaire).` : 'Renseignez le nombre de personnes et le revenu fiscal de référence de chaque avis pour connaître la catégorie.'}</div>
+    <h3>Justificatifs</h3>
+    ${horsAdresse ? '<div class="alert warn small">Un avis n\'est pas à l\'adresse des travaux : le justificatif de domicile à cette adresse est indispensable.</div>' : ''}
+    <div class="b2cdocs">${up('justifDomicile', 'Justificatif de domicile à l\'adresse des travaux (moins de 3 mois)')}
+      ${proprio ? (m.lieuDit ? up('acteNotarie', 'Acte notarié (propriété en lieu-dit)') : up('taxeFonciere', 'Dernier avis de taxe foncière')) : up('bail', 'Bail ou quittance de loyer (locataire)')}</div>
+  </div>`;
+};
+// liaisons propres à la carte (les champs data-mn sont déjà liés par l'onglet Devis)
+document.addEventListener('change', async e => {
+  const t = e.target; if (!D || !t.closest) return;
+  if (t.matches('[data-av]')) {
+    const { x } = foyerOf(D), [i, f] = t.dataset.av.split('.');
+    x.avis[+i][f] = t.type === 'checkbox' ? t.checked : t.value; b2cTotal(x);
+    if (typeof syncKwh === 'function') syncKwh(D); dirtyD(); tabDevis(); return;
+  }
+  if (t.id === 'mnLieuDit') { D.menage.lieuDit = !!t.value; dirtyD(); tabDevis(); return; }
+  if (t.matches('[data-b2cup]')) {
+    const file = t.files[0], key = t.dataset.b2cup; t.value = ''; if (!file) return;
+    toast('Envoi de ' + file.name + '…');
+    try { const url = await upFile(file, key + '-' + file.name, D.id); D.docs[key] = { url, statut: 'reçu', nom: file.name, at: new Date().toISOString() }; if (/^avis\d/.test(key)) D.docs.avisImpo = Object.assign({}, D.docs[key]); dirtyD(); toast('Fichier enregistré'); tabDevis(); }
+    catch (err) { toast(err.message); }
+  }
+});
+document.addEventListener('click', e => {
+  const t = e.target; if (!D || !t.closest) return;
+  if (t.id === 'avAdd') { const { x } = foyerOf(D); x.avis.push({ nom: '', annee: String(new Date().getFullYear() - 1), rfr: '', parts: '', memeAdresse: true }); dirtyD(); tabDevis(); }
+  const del = t.closest('[data-avdel]'); if (del) { const { x } = foyerOf(D); x.avis.splice(+del.dataset.avdel, 1); b2cTotal(x); if (typeof syncKwh === 'function') syncKwh(D); dirtyD(); tabDevis(); }
+});
+// le statut « locataire » se range comme un logement loué pour le calcul (revenus du locataire)
+if (typeof menageRetenu === 'function') {
+  const _mrB = menageRetenu;
+  menageRetenu = function (d) { const m = (d && d.menage) || {}; if (m.statut === 'locataire') return m.locataire; return _mrB(d); };
+}
+
+/* ---------- Pièces d'un particulier ---------- */
+if (typeof docsFor === 'function') {
+  const _dfB = docsFor;
+  docsFor = function (d, c) {
+    const L = _dfB(d, c);
+    if (!isB2C(d) || L === DOCS) return L;
+    const m = d.menage || {}, proprio = m.statut !== 'locataire', out = L.filter(x => x[0] !== 'kbis');
+    const i = out.findIndex(x => x[0] === 'devis');
+    const add = [['justifDomicile', 'Justificatif de domicile à l\'adresse des travaux', 'avant'], ['avisImpo', 'Avis d\'imposition de chaque foyer fiscal du logement', 'avant']];
+    if (proprio) add.push(m.lieuDit ? ['acteNotarie', 'Acte notarié (propriétaire en lieu-dit)', 'avant'] : ['taxeFonciere', 'Avis de taxe foncière (propriétaire)', 'avant']);
+    else add.push(['bail', 'Bail ou quittance de loyer (locataire)', 'avant']);
+    add.forEach(a => { if (!out.some(x => x[0] === a[0])) out.splice(i < 0 ? out.length : i, 0, a); });
+    return out;
+  };
+}
+
+/* ---------- Onglet client ---------- */
+if (typeof renderDossier === 'function') {
+  const _rdB = renderDossier;
+  renderDossier = function (tab) {
+    const r = _rdB.apply(this, arguments);
+    const go = () => { if (tab === 'client' || tab === 'fiche' || !tab) b2cPutClient(); };
+    if (r && typeof r.then === 'function') return r.then(v => { go(); return v; });
+    go(); return r;
+  };
+}
+
+document.head.insertAdjacentHTML('beforeend', `<style>
+#mnCard table input{min-width:0}
+#mnCard .pchk{display:flex;gap:6px;align-items:center;white-space:nowrap}
+.b2cdocs{display:grid;gap:var(--space-2)}
+.b2cdoc{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
+.b2cdoc>span:first-child{flex:1;min-width:220px}
+</style>`);
