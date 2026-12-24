@@ -1,27 +1,31 @@
 import crypto from 'crypto';
+import { permsOf, cleanPerms, filtreOk } from './_perms.js';
 import { saveJSON, loadJSON, listLatest, removeKey, putFile, getFile, putFilePart, delFile, PART_SUB, auth, hashKey, send, rid, validId, errMsg, hasRedis, redis, migrateBlobToRedis } from './_lib.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '4.5mb' } } };
 
-// Rôles : admin (tout), commercial (dossiers, VT, pas de suppression ni de paramètres),
-// technicien (dossiers où il a une tâche ou une VT, sans les finances), apporteur (ses dossiers, lecture, sans le détail des coûts)
-const CAN = {
-  admin: ['list', 'get', 'save', 'delete', 'trash', 'restore', 'purge', 'settings-write', 'vt', 'upload', 'users', 'task'],
-  commercial: ['list', 'get', 'save', 'vt', 'upload', 'task'],
-  technicien: ['list', 'get', 'task', 'upload'],
-  apporteur: ['list', 'get']
-};
-const can = (me, a) => (CAN[me.role] || []).includes(a);
+// Rôles : admin, commercial, technicien, apporteur. Chaque rôle donne des autorisations par défaut (api/_perms.js),
+// que l'administrateur ajuste case par case pour chaque compte (dossiers visibles, créer, modifier, annuler, supprimer…).
+const ROLES = ['admin', 'commercial', 'technicien', 'apporteur'];
+const ACTION_PERM = { delete: 'supprimer', trash: 'corbeille', restore: 'corbeille', purge: 'corbeille', 'settings-write': 'parametres', users: 'utilisateurs', vt: 'vt', upload: 'fichiers', unlink: 'fichiersSuppr', task: 'taches' };
+const P = me => me.perms || permsOf(me.role);
+const can = (me, a) => a === 'list' || a === 'get' ? true : a === 'save' ? (P(me).creer || P(me).modifier) : !!P(me)[ACTION_PERM[a]];
 const TRASH_DAYS = 30;
 
+function assigned(me, d) { return (d.taches || []).some(t => t.assigne === me.id) || (d.vt && d.vt.assigneeId === me.id); }
 function mine(me, d) {
-  if (me.role === 'admin' || me.role === 'commercial') return true;
-  if (me.role === 'technicien') return (d.taches || []).some(t => t.assigne === me.id) || (d.vt && d.vt.assigneeId === me.id);
-  if (me.role === 'apporteur') return !!me.apporteur && d.apporteur === me.apporteur;
-  return false;
+  const p = P(me);
+  let ok = false;
+  if (p.voir === 'tous') ok = true;
+  else if (p.voir === 'miens') ok = d.createdBy === me.id || assigned(me, d) || Object.values(d.equipe || {}).includes(me.id);
+  else if (p.voir === 'assignes') ok = assigned(me, d);
+  else if (p.voir === 'apporteur') ok = !!me.apporteur && d.apporteur === me.apporteur;
+  return ok && filtreOk(p, d);
 }
+// données retirées d'un dossier pour un compte qui ne voit pas les finances (remises en place à l'enregistrement)
+const FIN_KEYS = ['fin', 'cache', 'marge'];
 function slim(me, d) {
-  if (me.role === 'admin' || me.role === 'commercial') return d;
+  if (me.role === 'admin' || me.role === 'commercial') { if (P(me).finances) return d; const o = Object.assign({}, d); FIN_KEYS.forEach(k => delete o[k]); return o; }
   const o = { id: d.id, ref: d.ref, fiche: d.fiche, typologie: d.typologie, client: { raison: (d.client || {}).raison }, travaux: d.travaux, contact: d.contact, cells: d.cells, suivi: d.suivi, vt: d.vt, taches: d.taches, updatedAt: d.updatedAt, createdAt: d.createdAt, apporteur: d.apporteur };
   if (me.role === 'apporteur') { o.cache = d.cache || {}; delete o.contact; delete o.taches; }
   return o;
@@ -41,7 +45,7 @@ export default async function handler(req, res) {
   if (!me) return send(res, 401, { error: 'Clé d\'accès invalide' });
   const a = req.query.action;
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-  const deny = () => send(res, 403, { error: 'Action réservée à un autre rôle' });
+  const deny = () => send(res, 403, { error: 'Votre compte n\'a pas cette autorisation' });
   try {
     if (a === 'ping') return send(res, 200, { ok: true, me });
     if (a === 'storage') {
@@ -68,7 +72,7 @@ export default async function handler(req, res) {
     if (a === 'get') {
       if (!can(me, 'get') || !validId(req.query.id)) return deny();
       const d = await loadJSON('dossiers/' + req.query.id) || {};
-      if (d.id && (!mine(me, d) || (d.deletedAt && me.role !== 'admin'))) return deny();
+      if (d.id && (!mine(me, d) || (d.deletedAt && !P(me).corbeille))) return deny();
       // rapport PDF du formulaire de VT : rangé automatiquement dans les pièces du dossier
       if (d.id && d.vt && validId(d.vt.id) && !(d.docs && d.docs.vt && d.docs.vt.url)) {
         try { const v = await loadJSON('vt/' + d.vt.id); const pdf = v && v.answers && v.answers.pdf; if (pdf) { d.docs = d.docs || {}; d.docs.vt = Object.assign({}, d.docs.vt, { url: pdf, statut: 'reçu', nom: 'Rapport de visite technique.pdf' }); } } catch (_) { }
@@ -77,11 +81,21 @@ export default async function handler(req, res) {
     }
     if (a === 'save' && req.method === 'POST') {
       if (!can(me, 'save')) return deny();
-      const d = body;
+      let d = body;
       if (!d.id) { d.id = rid(16); d.createdAt = new Date().toISOString(); d.createdBy = me.id; }
       if (!validId(d.id)) return send(res, 400, { error: 'id' });
       const prev = await loadJSON('dossiers/' + d.id);
       if (prev && prev.deletedAt) return send(res, 409, { error: 'Ce dossier est dans la corbeille' });
+      const p = P(me);
+      if (!prev && !p.creer) return send(res, 403, { error: 'Votre compte ne peut pas créer de dossier' });
+      if (prev && !p.modifier) return send(res, 403, { error: 'Votre compte est en lecture seule sur les dossiers' });
+      if (prev && !mine(me, prev)) return deny();
+      if (prev && !!prev.annule !== !!d.annule && !p.annuler) return send(res, 403, { error: 'Votre compte ne peut pas annuler ou réactiver un dossier' });
+      if (prev && !p.finances) FIN_KEYS.forEach(k => { if (prev[k] !== undefined) d[k] = prev[k]; else delete d[k]; });
+      if (prev && !p.devis && prev.devis !== undefined) d.devis = prev.devis;
+      // technicien ou apporteur : leur copie du dossier est allégée, on la fusionne avec le dossier complet
+      if (prev && me.role !== 'admin' && me.role !== 'commercial') d = Object.assign({}, prev, d, { fin: prev.fin, cache: prev.cache });
+      if (prev) { d.createdBy = prev.createdBy; d.createdAt = prev.createdAt; }
       d.updatedAt = new Date().toISOString(); d.updatedBy = me.nom;
       await saveJSON('dossiers/' + d.id, d);
       return send(res, 200, { ok: true, id: d.id, updatedAt: d.updatedAt });
@@ -94,7 +108,7 @@ export default async function handler(req, res) {
       d.taches = d.taches || [];
       const t = d.taches.find(x => x.id === body.id);
       if (!t) return send(res, 404, { error: 'Tâche introuvable' });
-      if (me.role === 'technicien' && t.assigne !== me.id) return deny();
+      if (!P(me).modifier && t.assigne !== me.id) return deny();
       ['statut', 'note'].forEach(k => { if (body[k] !== undefined) t[k] = String(body[k]).slice(0, 2000); });
       if (body.statut === 'fait') { t.faitLe = new Date().toISOString(); t.faitPar = me.nom; }
       d.updatedAt = new Date().toISOString(); d.updatedBy = me.nom;
@@ -150,11 +164,12 @@ export default async function handler(req, res) {
     if (a === 'user-save' && req.method === 'POST') {
       if (!can(me, 'users')) return deny();
       const U = (await loadJSON('users')) || { users: [] };
-      const roles = Object.keys(CAN);
+      const roles = ROLES;
       if (!body.nom || !roles.includes(body.role)) return send(res, 400, { error: 'Nom et rôle obligatoires' });
       let u = body.id && U.users.find(x => x.id === body.id), key = null;
       if (!u) { u = { id: rid(12), createdAt: new Date().toISOString() }; U.users.push(u); body.resetKey = true; }
       Object.assign(u, { nom: String(body.nom).slice(0, 80), email: String(body.email || '').slice(0, 120), tel: String(body.tel || '').slice(0, 40), role: body.role, apporteur: String(body.apporteur || '').slice(0, 120), actif: body.actif !== false });
+      if (body.perms !== undefined) u.perms = cleanPerms(body.perms) || undefined;
       if (body.resetKey) { key = rid(24); u.keyHash = hashKey(key); u.keySetAt = new Date().toISOString(); }
       await saveJSON('users', U);
       const { keyHash, ...pub } = u;

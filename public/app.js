@@ -407,11 +407,11 @@ async function tabVT() {
   try { VTDATA = await api('vt-get', { q: { id: D.vt.id } }); } catch (e) { return; }
   const v = VTDATA, a = v.answers || {};
   const who = S.techniciens.find(t => t.nom === v.assignee) || {};
-  const msg = `Bonjour${who.nom ? ' ' + who.nom : ''},\n\nVisite technique déstratification à réaliser${v.datePrevue ? ' le ' + frDate(v.datePrevue) : ''} :\n${D.client.raison || ''}\n${D.travaux.adresse || ''}\nContact sur site : ${D.contact.nom || ''} ${D.contact.tel || ''}\n\nFormulaire à remplir sur site :\n${vtLink()}\n\nMerci,\n${S.entreprise.contact || ''} – ${S.entreprise.nom || ''}`;
+  const msg = `Bonjour${who.nom ? ' ' + who.nom : ''},\n\nVisite technique ${typeof vtObjet === 'function' ? vtObjet() : 'déstratification'} à réaliser${v.datePrevue ? ' le ' + frDate(v.datePrevue) : ''} :\n${D.client.raison || ''}\n${D.travaux.adresse || ''}\nContact sur site : ${D.contact.nom || ''} ${D.contact.tel || ''}\n\nFormulaire à remplir sur site :\n${vtLink()}\n\nMerci,\n${S.entreprise.contact || ''} – ${S.entreprise.nom || ''}`;
   $('#tab').innerHTML = `<div class="card"><div class="row"><h2 style="flex:1">Visite technique</h2><span class="pill ${v.status === 'soumise' ? 'g' : v.status === 'en cours' ? 'w' : 'i'}">${esc(v.status)}</span></div>
     <p class="sub">${v.mode === 'prestataire' ? 'Mandat prestataire' : 'Technicien interne'} · ${esc(v.assignee || 'intervenant non choisi')} · prévue le ${esc(frDate(v.datePrevue) || '–')}${v.submittedAt ? ' · envoyée le ' + new Date(v.submittedAt).toLocaleString('fr-FR') : ''}</p>
     <div class="row"><input readonly value="${esc(vtLink())}" style="flex:1;min-width:260px"><button class="btn s" id="cp">Copier le lien</button><a class="btn s" target="_blank" href="${esc(vtLink())}">Ouvrir</a>
-    <a class="btn s" href="mailto:${esc(who.email || '')}?subject=${encodeURIComponent('VT déstratification – ' + (D.client.raison || D.ref))}&body=${encodeURIComponent(msg)}">E-mail</a>
+    <a class="btn s" href="mailto:${esc(who.email || '')}?subject=${encodeURIComponent('VT ' + (typeof vtObjet === 'function' ? vtObjet() : 'déstratification') + ' – ' + (D.client.raison || D.ref))}&body=${encodeURIComponent(msg)}">E-mail</a>
     <a class="btn s" target="_blank" href="https://wa.me/${esc((who.tel || '').replace(/\D/g, '').replace(/^0/, '33'))}?text=${encodeURIComponent(msg)}">WhatsApp</a>
     <button class="btn s" id="om">Ordre de mission</button></div>
     <div class="row" style="margin-top:8px"><button class="btn s" id="rf">Actualiser</button><button class="btn s" id="pf">Renvoyer les données du dossier dans le formulaire</button>

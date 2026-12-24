@@ -190,7 +190,7 @@ renderDossier = function (tab) {
   // suppression : un devis/site ne supprime jamais la fiche client
   const del = $('#delD');
   if (del && !lvl1) { del.textContent = main ? 'Retirer ce site' : 'Supprimer ce dossier du site'; del.onclick = siteDelete; }
-  if (tab === 'fiche' && typeof isAdm === 'function' && isAdm() && !$('#cliDel')) $('#tab').insertAdjacentHTML('beforeend', `<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn s d" type="button" id="cliDel">Supprimer la fiche client et tous ses sites</button></div>`), $('#cliDel').onclick = clientDelete;
+  if (tab === 'fiche' && typeof isAdm === 'function' && (typeof canP === 'function' ? canP('supprimer') : isAdm()) && !$('#cliDel')) $('#tab').insertAdjacentHTML('beforeend', `<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn s d" type="button" id="cliDel">Supprimer la fiche client et tous ses sites</button></div>`), $('#cliDel').onclick = clientDelete;
   // fil d'Ariane avec boutons de retour
   const back = $('#app a.back');
   if (back && !$('#crumbs')) {
@@ -349,7 +349,7 @@ function homeActions() {
     const td = tr.lastElementChild;
     td.insertAdjacentHTML('beforeend', `<span class="hact">
       <a class="btn s" href="#/d/${mid}/fiche" title="Modifier la fiche client">Modifier</a>
-      ${typeof isAdm === 'function' && isAdm() ? `<button class="btn s d" type="button" data-hdel="${esc(id)}" title="${d.groupe ? 'Supprimer ce dossier de site' : 'Supprimer ce dossier'}">Supprimer</button>` : ''}</span>`);
+      ${typeof isAdm === 'function' && (typeof canP === 'function' ? canP('supprimer') : isAdm()) ? `<button class="btn s d" type="button" data-hdel="${esc(id)}" title="${d.groupe ? 'Supprimer ce dossier de site' : 'Supprimer ce dossier'}">Supprimer</button>` : ''}</span>`);
   });
   $$('[data-hdel]').forEach(b => b.onclick = async e => {
     e.stopPropagation(); e.preventDefault();

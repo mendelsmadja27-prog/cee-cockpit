@@ -100,9 +100,12 @@ Object.keys(FICHES_CEE).forEach(k => { FICHES_LISTE[k] = FICHES_CEE[k].map(([c, 
 const PLAFONDS_2026 = {
   // [1, 2, 3, 4, 5 personnes, par personne en plus]
   tresModeste: { idf: [24031, 35270, 42357, 49455, 56580, 7116], autres: [17363, 25393, 30540, 35676, 40835, 5151] },
-  precarite: { idf: [29253, 42933, 51564, 60208, 68877, 8663], autres: [22259, 32553, 39148, 45735, 52348, 6598] }
+  precarite: { idf: [29253, 42933, 51564, 60208, 68877, 8663], autres: [22259, 32553, 39148, 45735, 52348, 6598] },
+  // revenus intermédiaires (profil Anah), catégorie créée par l'arrêté du 8/12/2026 pour les PAC BAR-TH-171/172
+  intermediaire: { idf: [40851, 60051, 71846, 84562, 96817, 12257], autres: [31185, 45842, 55196, 64550, 73907, 9357] }
 };
-const CAT_LAB = { tresModeste: 'Très modeste', precarite: 'Précarité énergétique', autres: 'Autres ménages' };
+const CAT_LAB = { tresModeste: 'Très modeste', precarite: 'Précarité énergétique (modeste)', intermediaire: 'Revenus intermédiaires', autres: 'Autres ménages' };
+const isPrecaire = c => c === 'tresModeste' || c === 'precarite';
 const IDF = ['75', '77', '78', '91', '92', '93', '94', '95'];
 function plafond(t, idf, nb) { const a = PLAFONDS_2026[t][idf ? 'idf' : 'autres']; nb = Math.max(1, Math.round(n(nb) || 1)); return nb <= 5 ? a[nb - 1] : a[4] + (nb - 5) * a[5]; }
 function categorieMenage(m, cp) {
@@ -110,6 +113,7 @@ function categorieMenage(m, cp) {
   const idf = IDF.includes(CEE.depFromCP(cp || '')), r = n(m.rfr);
   if (r <= plafond('tresModeste', idf, m.personnes)) return 'tresModeste';
   if (r <= plafond('precarite', idf, m.personnes)) return 'precarite';
+  if (r <= plafond('intermediaire', idf, m.personnes)) return 'intermediaire';
   return 'autres';
 }
 const cpOf = d => (d.travaux || {}).cp || (((d.travaux || {}).adresse || '').match(/\b\d{5}\b/) || [''])[0];
@@ -198,7 +202,7 @@ function menageCard() {
     <label class="f">Résidence principale${sel('mnRP', [['oui', 'Oui'], ['non', 'Non, résidence secondaire']], m.rp || 'oui')}</label>
     <label class="f">Logement de plus de 2 ans${sel('mnAge', [['oui', 'Oui'], ['non', 'Non']], m.plus2ans || 'oui')}</label></div>
     ${bloc('proprietaire', 'Propriétaire')}${m.statut === 'bailleur' ? bloc('locataire', 'Locataire') : ''}
-    ${ret ? `<div class="alert ${ret === 'autres' ? 'info' : 'ok'} small">Ménage retenu pour les CEE : <b>${CAT_LAB[ret]}</b>${ret === 'autres' ? '' : '. Les bonifications précarité s\'appliquent selon la fiche et le Coup de pouce'}.</div>` : ''}
+    ${ret ? `<div class="alert ${!isPrecaire(ret) ? 'info' : 'ok'} small">Ménage retenu pour les CEE : <b>${CAT_LAB[ret]}</b>${ret === 'intermediaire' ? '. Hors précarité : seules les PAC BAR-TH-171/172 ont une bonification propre à cette catégorie.' : !isPrecaire(ret) ? '' : '. Les bonifications précarité s\'appliquent selon la fiche et le Coup de pouce'}.</div>` : ''}
     ${m.rp === 'non' ? '<div class="alert warn small">Résidence secondaire : plusieurs fiches et les Coups de pouce exigent une résidence principale.</div>' : ''}
     <details><summary class="small">Fiches ouvertes en maison individuelle (${FICHES_CEE.maison.length})</summary><p class="small">${FICHES_CEE.maison.map(([k, l]) => `<b>${k}</b> ${esc(l)}`).join('<br>')}</p></details></div>`;
 }
@@ -233,8 +237,26 @@ function bonifCard() {
   return `<div class="card" id="bnCard"><h2>kWh cumac de l'opération</h2><div class="grid g3">
     <label class="f">kWh cumac du forfait de la fiche${inp('bnBase', v)}</label>
     <label class="f">Coefficient de bonification${inp('bnCoef', D.bonifCoef || '', '1')}</label>
-    <label class="f">Motif de la bonification<input id="bnMotif" value="${esc(D.bonifMotif || '')}" placeholder="${cat && cat !== 'autres' ? 'ex. Coup de pouce, ménage ' + CAT_LAB[cat].toLowerCase() : 'ex. Coup de pouce'}"></label></div>
+    <label class="f">Motif de la bonification<input id="bnMotif" value="${esc(D.bonifMotif || '')}" placeholder="${isPrecaire(cat) || cat === 'intermediaire' ? 'ex. Coup de pouce, ménage ' + CAT_LAB[cat].toLowerCase() : 'ex. Coup de pouce'}"></label></div>
+    ${pacIndivBareme(D, cat, v)}
     <p class="small">Total : <b>${fnum(n(D.kwhManuel))} kWh cumac</b>, prime ${euro(comp().fin.primeTTC)} TTC.</p></div>`;
+}
+/* Bonifications PAC individuelles BAR-TH-171/172 : arrêté du 8/12/2026 (JO 10/12), opérations engagées à compter du 11/12/2026
+   (depuis le 28/11/2026 pour les personnes physiques et syndicats de copropriété si le rôle actif et incitatif le permet).
+   Conditions : résidence principale, PAC agréée qualité et résilience industrielle, remplacement d'une chaudière charbon, fioul ou gaz,
+   pas de dossier MaPrimeRénov' déposé avant le 01/01/2027 pour les mêmes travaux (sauf refus de l'Anah). */
+const PAC_INDIV_BAREME = {
+  'BAR-TH-171': { tresModeste: [5, 358000, 800000], precarite: [3, 358000, 800000], intermediaire: [5, 690000, 0], autres: [5, 0, 0] },
+  'BAR-TH-172': { tresModeste: [5, 787000, 1215000], precarite: [3, 644000, 1215000], intermediaire: [5, 828000, 0], autres: [5, 0, 0] }
+};
+function pacIndivKwh(fiche, cat, base) { const b = (PAC_INDIV_BAREME[fiche] || {})[cat || 'autres']; if (!b || !n(base)) return null; let k = n(base) * b[0] + b[1]; if (b[2]) k = Math.min(k, b[2]); return { k: Math.round(k), b }; }
+function pacIndivBareme(d, cat, base) {
+  if (!PAC_INDIV_BAREME[d.fiche]) return '';
+  const r = pacIndivKwh(d.fiche, cat, base);
+  if (!cat) return `<div class="alert info small">Bonification PAC (arrêté du 8/12/2026) : renseignez les revenus du ménage pour calculer le barème.</div>`;
+  if (!r) return `<div class="alert info small">Bonification PAC (arrêté du 8/12/2026) : saisissez le forfait de la fiche pour calculer le barème.</div>`;
+  const [c, f, cap] = r.b;
+  return `<div class="alert ok small">Barème du 11/12/2026, ménage ${CAT_LAB[cat || 'autres'].toLowerCase()} : forfait × ${c}${f ? ' + ' + fnum(f) : ''}${cap ? ', plafonné à ' + fnum(cap) : ''} = <b>${fnum(r.k)} kWh cumac</b>. Conditions : résidence principale, PAC agréée qualité et résilience industrielle, chaudière charbon, fioul ou gaz remplacée, pas de dossier MaPrimeRénov' déposé avant le 01/01/2027. <button class="btn s" type="button" id="bnPacApply">Appliquer</button></div>`;
 }
 
 const _tabDevis_fc = tabDevis;
@@ -259,6 +281,7 @@ tabDevis = async function () {
   on('pacNb', v => { const old = n(P.nb) || 1; P.nb = v; const pr = P.produit && ((CAT && CAT.produits) || []).find(x => x.ref === P.produit); if (pr && n(pr.pth)) P.pPac = String(Math.round(n(String(pr.pth).replace(',', '.')) * (n(v) || 1) * 10) / 10); else if (n(P.pPac)) P.pPac = String(Math.round(n(P.pPac) / old * (n(v) || 1) * 10) / 10); });
   on('pacProd', v => { P.produit = v; const pr = ((CAT && CAT.produits) || []).find(x => x.ref === v); if (!pr) return; const num = s => n(String(s || '').replace(/[^\d,.]/g, '').replace(',', '.')); if (pr.etas) P.etas = String(num(pr.etas)); if (pr.cop) P.cop = String(num(pr.cop)); if (pr.pth) P.pPac = String(Math.round(num(pr.pth) * (n(P.nb) || 1) * 10) / 10); if (/basse/i.test(pr.des)) P.temp = 'bt'; if (/\+ ?ecs|eau chaude/i.test(pr.des)) P.usage = P.usage || 'ch_ecs'; });
   on('bnBase', v => D.kwhBase = v); on('bnCoef', v => D.bonifCoef = v);
+  const pa = $('#bnPacApply'); if (pa) pa.onclick = () => { const cat = categorieMenage(menageRetenu(D), cpOf(D)), r = pacIndivKwh(D.fiche, cat, D.kwhBase); if (!r) return; D.bonifCoef = String(r.k / n(D.kwhBase)); D.kwhManuel = String(r.k); D.bonifMotif = 'Barème PAC du 11/12/2026, ménage ' + CAT_LAB[cat || 'autres'].toLowerCase(); refreshCeeLine(); dirtyD(); tabDevis(); };
   const bm = $('#bnMotif'); if (bm) bm.onchange = () => { D.bonifMotif = bm.value; dirtyD(); };
 };
 

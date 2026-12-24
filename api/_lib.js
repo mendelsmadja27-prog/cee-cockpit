@@ -1,3 +1,4 @@
+import { permsOf } from './_perms.js';
 import { put, list, del } from '@vercel/blob';
 import crypto from 'node:crypto';
 
@@ -186,8 +187,8 @@ export const hashKey = k => crypto.createHash('sha256').update(String(k)).digest
 export async function auth(req) {
   const k = String(req.headers['x-key'] || '');
   if (!k) return null;
-  if (isAdmin(req)) return { id: 'owner', nom: 'Administrateur', role: 'admin' };
+  if (isAdmin(req)) return { id: 'owner', nom: 'Administrateur', role: 'admin', perms: permsOf('admin') };
   const h = hashKey(k);
   const u = (((await loadJSON('users')) || {}).users || []).find(x => x.keyHash === h && x.actif !== false);
-  return u ? { id: u.id, nom: u.nom, email: u.email || '', role: u.role, apporteur: u.apporteur || '' } : null;
+  return u ? { id: u.id, nom: u.nom, email: u.email || '', role: u.role, apporteur: u.apporteur || '', perms: permsOf(u.role, u.perms) } : null;
 }

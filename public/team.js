@@ -34,8 +34,8 @@ function navRoles() {
   const top = $('#top'); if (!top || !ME) return;
   top.querySelectorAll('[data-x]').forEach(a => a.remove());
   const set = top.querySelector('[data-nav=settings]'), nw = top.querySelector('[data-nav=new]');
-  if (set) set.classList.toggle('hide', !isAdm());
-  if (nw) nw.classList.toggle('hide', !isStaff());
+  if (set) set.classList.toggle('hide', !(typeof canP === 'function' ? canP('parametres') : isAdm()));
+  if (nw) nw.classList.toggle('hide', !(typeof canP === 'function' ? canP('creer') : isAdm()));
   const add = (nav, label) => { const a = document.createElement('a'); a.href = '#/' + nav; a.dataset.nav = nav; a.dataset.x = '1'; a.textContent = label; set.insertAdjacentElement('beforebegin', a); };
   if (ME.role !== 'apporteur') add('agenda', 'Agenda');
   if (isAdm()) { add('users', 'Utilisateurs'); add('corbeille', 'Corbeille'); }
@@ -60,8 +60,8 @@ renderHome = async function () {
   await whoami();
   const h = location.hash.replace(/^#\/?/, '').split('/')[0];
   if (h === 'agenda') return renderAgenda();
-  if (h === 'users' && isAdm()) return renderUsers();
-  if (h === 'corbeille' && isAdm()) return renderTrash();
+  if (h === 'users' && (typeof canP === 'function' ? canP('utilisateurs') : isAdm())) return renderUsers();
+  if (h === 'corbeille' && (typeof canP === 'function' ? canP('corbeille') : isAdm())) return renderTrash();
   if (ME.role === 'technicien') return renderTechHome();
   if (ME.role === 'apporteur') return renderAppHome();
   await _home();
@@ -104,7 +104,7 @@ renderDossier = function (tab) {
     const sv = [...nav.querySelectorAll('a')].find(x => x.getAttribute('href').endsWith('/suivi'));
     (sv || nav.lastElementChild).insertAdjacentElement('afterend', a);
   }
-  if (isAdm() && nav) {
+  if ((typeof canP === 'function' ? canP('supprimer') : isAdm()) && nav) {
     const sh = document.getElementById('siteHead'), btn = '<button class="btn s d delbtn" id="delD" type="button">Mettre à la corbeille</button>';
     if (sh) sh.insertAdjacentHTML('beforeend', btn); else nav.insertAdjacentHTML('afterend', '<div class="tabact">' + btn + '</div>');
     $('#delD').onclick = delDossier;
