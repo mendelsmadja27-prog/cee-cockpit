@@ -16,9 +16,11 @@ function b2cClientCard() {
       <label class="f">Civilité${sel('pcCiv', [['', '—'], ['Mme', 'Madame'], ['M.', 'Monsieur'], ['Mme et M.', 'Madame et Monsieur']], c.civilite || '')}</label>
       ${fld('prenom', 'Prénom')}${fld('nom', 'Nom')}
       ${fld('email', 'E-mail', { type: 'email' })}${fld('tel', 'Téléphone', { type: 'tel' })}${fld('tel2', 'Autre téléphone', { type: 'tel' })}
-      ${fld('adressePostale', 'Adresse postale (si différente des travaux)', { wide: 1 })}
+      <label class="f wide">Adresse du client<div class="sug"><input id="pcAdr" data-pc="adressePostale" value="${esc(c.adressePostale || '')}" placeholder="Tapez l'adresse : la Base Adresse Nationale propose les résultats" autocomplete="off"><div class="list hide" id="pcAdrS"></div></div></label>
       ${fld('coBenef', 'Co-bénéficiaire (conjoint, indivisaire)', { wide: 1 })}
-    </div></div>`;
+    </div>
+    ${c.adrGeo && !(D.travaux || {}).adresse ? `<div class="alert info small" style="margin-top:8px">Les travaux ont lieu à cette adresse ? <button class="btn s p" type="button" id="pcAdrTrav">Utiliser comme adresse des travaux</button></div>` : ''}
+    <div class="row" style="margin-top:var(--space-3);align-items:center"><button class="btn p" type="button" id="pcSave">Enregistrer le client</button><span class="small muted" id="pcSaved"></span></div></div>`;
 }
 function b2cSyncRaison() { const c = D.client; const nm = [c.civilite, c.prenom, (c.nom || '').toUpperCase()].filter(Boolean).join(' ').trim(); if (nm) c.raison = nm; }
 function b2cPutClient() {
@@ -34,6 +36,13 @@ function b2cPutClient() {
   const cc = $('#cliContact'); if (cc) cc.remove(); // l'interlocuteur est le particulier lui-même
   $$('[data-pc]').forEach(el => el.oninput = () => { D.client[el.dataset.pc] = el.value; b2cSyncRaison(); dirtyD(); });
   $('#pcCiv').onchange = e => { D.client.civilite = e.target.value; b2cSyncRaison(); dirtyD(); };
+  sugBox('#pcAdr', '#pcAdrS', async q => (await lookup('adresse', { q })).map(a => ({ label: `${esc(a.label)}<div class="small muted">${esc(a.context || '')}</div>`, v: a })), a => {
+    D.client.adressePostale = a.label; D.client.adrGeo = { cp: a.cp, ville: a.ville, insee: a.insee, lat: a.lat, lon: a.lon, rue: a.rue }; $('#pcAdr').value = a.label; dirtyD(); rerender();
+  });
+  $('#pcAdr').addEventListener('input', e => { D.client.adressePostale = e.target.value; delete D.client.adrGeo; dirtyD(); });
+  const at = $('#pcAdrTrav'); if (at) at.onclick = async () => { const g = D.client.adrGeo; await applyAddress({ label: D.client.adressePostale, rue: g.rue, cp: g.cp, ville: g.ville, insee: g.insee, lat: g.lat, lon: g.lon }); dirtyD(); toast('Adresse des travaux renseignée'); rerender(); };
+  $('#pcSave').onclick = async () => { b2cSyncRaison(); if (!D.client.nom) { toast('Indiquez au moins le nom du client'); $('[data-pc="nom"]').focus(); return; } await saveD(); const ok = /Enregistré/.test(($('#saveState') || {}).textContent || ''); $('#pcSaved').textContent = ok ? 'Client enregistré à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : 'Échec de l\'enregistrement, réessayez'; if (ok) toast('Client enregistré'); };
+  b2cFoyerFiche();
   $('#b2cOff').onclick = () => { D.client.particulier = false; if (D.secteur === 'maison') toast('Le secteur du dossier reste « maison individuelle » : changez l\'opération si besoin.'); dirtyD(); rerender(); };
 }
 
@@ -47,7 +56,7 @@ function foyerOf(d) {
 function b2cTotal(x) { const L = x.avis || []; if (!L.length) return; x.rfr = String(L.reduce((s, a) => s + n(a.rfr), 0)); }
 const _menageCardB = typeof menageCard === 'function' ? menageCard : null;
 menageCard = function () {
-  const { m, k, x } = foyerOf(D), cpT = cpOf(D);
+  const { m, k, x } = foyerOf(D), cpT = cpOf(D) || ((D.client || {}).adrGeo || {}).cp || (((D.client || {}).adressePostale || '').match(/\b\d{5}\b/) || [''])[0];
   if (!x.avis.length && (x.rfr || x.nom)) x.avis.push({ nom: x.nom || '', annee: '', rfr: x.rfr || '', parts: '', memeAdresse: true });
   if (!x.avis.length) x.avis.push({ nom: '', annee: String(new Date().getFullYear() - 1), rfr: '', parts: '', memeAdresse: true });
   b2cTotal(x);
@@ -60,7 +69,7 @@ menageCard = function () {
     <td class="nw">${(docs['avis' + i] || {}).url ? `<a class="btn s" href="${esc(docs['avis' + i].url)}" target="_blank" rel="noopener">Avis</a>` : ''}<label class="btn s">${(docs['avis' + i] || {}).url ? 'Remplacer' : 'Joindre l\'avis'}<input type="file" class="hide" data-b2cup="avis${i}" accept=".pdf,image/*"></label>${x.avis.length > 1 ? ` <button class="btn s d" type="button" data-avdel="${i}" aria-label="Retirer cet avis">Retirer</button>` : ''}</td></tr>`).join('');
   const horsAdresse = x.avis.some(a => a.memeAdresse === false);
   return `<div class="card" id="mnCard"><h2>Bénéficiaire particulier : logement et revenus</h2>
-    <p class="sub">Plafonds 2026 ${idf ? 'Île-de-France' : 'hors Île-de-France'}${cpT ? '' : ' (code postal des travaux à renseigner)'}. Un logement loué : ce sont les revenus du locataire qui comptent.</p>
+    <p class="sub">Plafonds 2026 ${idf ? 'Île-de-France' : 'hors Île-de-France'}${cpT ? ' (code postal ' + esc(cpT) + ')' : ' (code postal à renseigner)'}. Un logement loué : ce sont les revenus du locataire qui comptent.</p>
     <div class="grid g3"><label class="f">Le bénéficiaire est${sel('mnStatut', [['occupant', 'Propriétaire occupant'], ['locataire', 'Locataire'], ['bailleur', 'Propriétaire bailleur (logement loué)']], st)}</label>
       <label class="f">Résidence principale${sel('mnRP', [['oui', 'Oui, résidence principale'], ['non', 'Non, résidence secondaire']], m.rp || 'oui')}</label>
       <label class="f">Logement de plus de 2 ans${sel('mnAge', [['oui', 'Oui'], ['non', 'Non']], m.plus2ans || 'oui')}</label>
@@ -84,26 +93,40 @@ document.addEventListener('change', async e => {
   if (t.matches('[data-av]')) {
     const { x } = foyerOf(D), [i, f] = t.dataset.av.split('.');
     x.avis[+i][f] = t.type === 'checkbox' ? t.checked : t.value; b2cTotal(x);
-    if (typeof syncKwh === 'function') syncKwh(D); dirtyD(); tabDevis(); return;
+    if (typeof syncKwh === 'function') syncKwh(D); dirtyD(); b2cRefresh(); return;
   }
-  if (t.id === 'mnLieuDit') { D.menage.lieuDit = !!t.value; dirtyD(); tabDevis(); return; }
+  if (t.id === 'mnLieuDit') { D.menage.lieuDit = !!t.value; dirtyD(); b2cRefresh(); return; }
+  if ($('#b2cCard') && t.closest('#mnCard')) { // fiche client : champs du foyer
+    if (t.matches('[data-mn]')) setP(D.menage = D.menage || {}, t.dataset.mn, t.value);
+    else if (t.id === 'mnStatut') D.menage.statut = t.value; else if (t.id === 'mnRP') D.menage.rp = t.value; else if (t.id === 'mnAge') D.menage.plus2ans = t.value; else return;
+    dirtyD(); b2cRefresh(); return;
+  }
   if (t.matches('[data-b2cup]')) {
     const file = t.files[0], key = t.dataset.b2cup; t.value = ''; if (!file) return;
     toast('Envoi de ' + file.name + '…');
-    try { const url = await upFile(file, key + '-' + file.name, D.id); D.docs[key] = { url, statut: 'reçu', nom: file.name, at: new Date().toISOString() }; if (/^avis\d/.test(key)) D.docs.avisImpo = Object.assign({}, D.docs[key]); dirtyD(); toast('Fichier enregistré'); tabDevis(); }
+    try { const url = await upFile(file, key + '-' + file.name, D.id); D.docs[key] = { url, statut: 'reçu', nom: file.name, at: new Date().toISOString() }; if (/^avis\d/.test(key)) D.docs.avisImpo = Object.assign({}, D.docs[key]); dirtyD(); toast('Fichier enregistré'); b2cRefresh(); }
     catch (err) { toast(err.message); }
   }
 });
 document.addEventListener('click', e => {
   const t = e.target; if (!D || !t.closest) return;
-  if (t.id === 'avAdd') { const { x } = foyerOf(D); x.avis.push({ nom: '', annee: String(new Date().getFullYear() - 1), rfr: '', parts: '', memeAdresse: true }); dirtyD(); tabDevis(); }
-  const del = t.closest('[data-avdel]'); if (del) { const { x } = foyerOf(D); x.avis.splice(+del.dataset.avdel, 1); b2cTotal(x); if (typeof syncKwh === 'function') syncKwh(D); dirtyD(); tabDevis(); }
+  if (t.id === 'avAdd') { const { x } = foyerOf(D); x.avis.push({ nom: '', annee: String(new Date().getFullYear() - 1), rfr: '', parts: '', memeAdresse: true }); dirtyD(); b2cRefresh(); }
+  const del = t.closest('[data-avdel]'); if (del) { const { x } = foyerOf(D); x.avis.splice(+del.dataset.avdel, 1); b2cTotal(x); if (typeof syncKwh === 'function') syncKwh(D); dirtyD(); b2cRefresh(); }
 });
 // le statut « locataire » se range comme un logement loué pour le calcul (revenus du locataire)
 if (typeof menageRetenu === 'function') {
   const _mrB = menageRetenu;
   menageRetenu = function (d) { const m = (d && d.menage) || {}; if (m.statut === 'locataire') return m.locataire; return _mrB(d); };
 }
+
+// fiche client : le foyer et ses avis d'imposition, sous les coordonnées (recopiés dans chaque site)
+function b2cFoyerFiche() {
+  const old = $('#mnCard'); if (old) old.remove();
+  const card = $('#b2cCard'); if (!card) return;
+  card.insertAdjacentHTML('afterend', menageCard());
+  const h = $('#mnCard h2'); if (h) h.textContent = 'Foyer et revenus du client';
+}
+function b2cRefresh() { if ($('#b2cCard')) b2cFoyerFiche(); else if (typeof tabDevis === 'function') tabDevis(); }
 
 /* ---------- Pièces d'un particulier ---------- */
 if (typeof docsFor === 'function') {
@@ -139,3 +162,16 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .b2cdoc{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
 .b2cdoc>span:first-child{flex:1;min-width:220px}
 </style>`);
+
+// le foyer saisi sur la fiche client est repris dans chaque dossier de site qui n'a pas encore le sien
+if (typeof sitesSync === 'function') {
+  const _ssB = sitesSync; let doneB = '';
+  sitesSync = async function () {
+    const r = await _ssB.apply(this, arguments);
+    if (!D || !D.groupe || doneB === D.id) return r; doneB = D.id;
+    const own = (D.menage && ((D.menage.proprietaire || {}).rfr || (D.menage.locataire || {}).rfr));
+    if (own) return r;
+    try { const m = await api('get', { q: { id: D.groupe } }); if (m && m.menage && ((m.menage.proprietaire || {}).rfr || (m.menage.locataire || {}).rfr)) { D.menage = JSON.parse(JSON.stringify(m.menage)); ['justifDomicile', 'taxeFonciere', 'acteNotarie', 'bail', 'avisImpo'].concat(Object.keys(m.docs || {}).filter(k => /^avis\d/.test(k))).forEach(k => { if (m.docs && m.docs[k] && !(D.docs || {})[k]) { D.docs = D.docs || {}; D.docs[k] = m.docs[k]; } }); dirtyD(); rerender(); } } catch (_) { }
+    return r;
+  };
+}
