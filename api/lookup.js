@@ -213,6 +213,10 @@ export default async function handler(req, res) {
       const ids = [...new Set(String(req.query.ids || '').split(',').map(x => x.replace(/\D/g, '')).filter(Boolean))].slice(0, 60);
       return send(res, 200, await eprelMany(ids, false));
     }
+    if (type === 'keymark') { // données Keymark rapprochées des PAC agréées (clé : numéro d'agrément)
+      const data = await keymarkData();
+      return send(res, 200, { data, n: Object.keys(data).length, source: 'Heat Pump KEYMARK, jeu de données ouvert « European Heat Pump Keymark Population Dataset » (Zenodo 20627397, CC BY 4.0, base consultée le 18/03/2026)' });
+    }
     if (type === 'pacagr') { // PAC agréées qualité et résilience industrielle (liste ADEME en données ouvertes, mise à jour mensuelle)
       const t = String(req.query.pac || '').toLowerCase().startsWith('eau') ? '("Eau/Eau" OR "Eau glycolée/Eau" OR "Sol/Eau")' : '"Air/Eau"';
       const qq = String(q || '').trim().slice(0, 80);
@@ -388,4 +392,65 @@ async function eprelMany(ids, full) {
   if (save.length && hasRedis()) { try { for (let i = 0; i < save.length; i += 20) await redis(save.slice(i, i + 20)); } catch (_) { } }
   if (!full) Object.keys(out).forEach(id => { const o = out[id], s = {}; if (o.absent) { out[id] = o; return; } EP_SHORT.forEach(k => { if (o[k] !== undefined) s[k] = o[k]; }); out[id] = s; });
   return out;
+}
+
+/* ---------- Données Keymark (jeu de données ouvert, Zenodo, CC BY 4.0) ----------
+   « European Heat Pump Keymark Population Dataset » (TalTech / Aalto, base Keymark consultée le 18/03/2026) :
+   puissance de dimensionnement, températures bivalente et limite, SCOP et ETAS par climat et par régime, COP aux points
+   d'essai EN 14825. Rapproché des PAC agréées ADEME par marque et nom de modèle, construit une fois puis gardé 30 jours. */
+const KM_URL = 'https://zenodo.org/api/records/20627397/files/zenodo_upload_v1.0.zip/content';
+let KM_MEM = null;
+function unzipEntries(buf) {
+  const out = {}; let eocd = buf.length - 22; while (eocd > 0 && buf.readUInt32LE(eocd) !== 0x06054b50) eocd--;
+  const n = buf.readUInt16LE(eocd + 10); let p = buf.readUInt32LE(eocd + 16);
+  for (let i = 0; i < n; i++) {
+    const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), off = buf.readUInt32LE(p + 42);
+    const name = buf.slice(p + 46, p + 46 + nl).toString().replace(/\\/g, '/');
+    const lnl = buf.readUInt16LE(off + 26), lel = buf.readUInt16LE(off + 28), data = buf.slice(off + 30 + lnl + lel, off + 30 + lnl + lel + csize);
+    out[name] = () => method === 8 ? zlib.inflateRawSync(data) : data;
+    p += 46 + nl + el + cl;
+  }
+  return out;
+}
+function csvRows(txt) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt[i];
+    if (q) { if (c === '"') { if (txt[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; continue; }
+    if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n') { row.push(f.replace(/\r$/, '')); rows.push(row); row = []; f = ''; } else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const h = rows.shift() || []; return rows.map(r => Object.fromEntries(h.map((k, i) => [k.trim(), r[i]])));
+}
+async function keymarkBuild() {
+  const r = await fetch(KM_URL); if (!r.ok) throw new Error('Keymark : ' + r.status);
+  const z = unzipEntries(Buffer.from(await r.arrayBuffer()));
+  const get = k => { const e = Object.keys(z).find(x => x.endsWith(k)); return e ? z[e]().toString('utf8') : ''; };
+  const sc = csvRows(get('scop_batch_airwater_complete.csv')), tr = csvRows(get('cop_training_data.csv'));
+  const APP = { 'Low temp (35°C)': '35', 'Medium temp (55°C)': '55' }, CL = { Average: 'A', Colder: 'C', Warmer: 'W' };
+  const f = v => v === '' || v === undefined ? null : Math.round(parseFloat(v) * 100) / 100;
+  const K = new Map();
+  sc.forEach(x => { const a = APP[x.application_label], c = CL[x.climate_label]; if (!a || !c) return; const key = x.manufacturer_name + '|' + x.model_name; let d = K.get(key); if (!d) { d = { m: x.manufacturer_name, n: x.model_name, s: x.subtype_name, p: {} }; K.set(key, d); } d.p[a + c] = [f(x.pdesignh_reported_kw), f(x.tbiv_c), f(x.tol_c), f(x.reported_scop), f(x.reported_eta_percent)]; });
+  tr.forEach(x => { if (x.climate_zone !== 'Average') return; const d = K.get(x.manufacturer + '|' + x.model); if (!d) return; const a = /^Low/.test(x.temp_level) ? '35' : /^Medium/.test(x.temp_level) ? '55' : null; if (!a) return; d.cop = d.cop || {}; const m = d.cop[a] = d.cop[a] || {}; m[x.T_outdoor + (x.test_point_type || '')[0]] = [f(x.T_outdoor), f(x.T_supply), f(x.COP), (x.test_point_type || '')[0]]; });
+  const N = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), T = s => new Set(String(s || '').toUpperCase().split(/[^A-Z0-9.]+/).filter(Boolean));
+  const L = [...K.values()].map(d => { if (d.cop) Object.keys(d.cop).forEach(a => { d.cop[a] = Object.values(d.cop[a]).sort((x, y) => x[0] - y[0]); }); return Object.assign(d, { _N: N(d.n), _T: T(d.n + ' ' + d.s), _M: N(d.m) }); });
+  if (!PAC_ALL.rows) { const d = await j(`https://data.ademe.fr/data-fair/api/v1/datasets/pac/lines?size=10000&select=${Object.keys(PAC_F).join(',')}`); PAC_ALL.rows = (d.results || []).map(pacRow); PAC_ALL.at = Date.now(); }
+  const out = {};
+  PAC_ALL.rows.forEach(r => {
+    const nm = N(r.modele), rc = N(r.ref), b = [N(r.marque).slice(0, 6), N(r.fab).slice(0, 6)].filter(Boolean);
+    let pool = L.filter(d => b.some(x => d._M.includes(x))); if (!pool.length) pool = L;
+    let m = pool.filter(d => d._N === nm || (rc && d._N === rc)), how = 'exact';
+    if (!m.length && nm.length >= 6) { m = pool.filter(d => d._N.length >= 6 && (d._N.includes(nm) || nm.includes(d._N))).sort((x, y) => Math.abs(x._N.length - nm.length) - Math.abs(y._N.length - nm.length)); how = 'approché'; }
+    if (!m.length) { const tk = T(r.modele); let best = null, s = 0; pool.forEach(d => { let i = 0; tk.forEach(t => { if (d._T.has(t)) i++; }); const u = new Set([...tk, ...d._T]).size || 1; if (i / u > s) { s = i / u; best = d; } }); if (best && s >= 0.75) { m = [best]; how = 'approché'; } }
+    if (!m.length || !r.agr) return;
+    const { _N, _T, _M, ...d } = m[0]; out[r.agr] = Object.assign({ how }, d);
+  });
+  return out;
+}
+async function keymarkData() {
+  if (KM_MEM && Date.now() - KM_MEM.at < 6 * 3600e3) return KM_MEM.data;
+  if (hasRedis()) { try { const [g] = await redis([['GET', 'keymark:data']]); if (g) { const data = JSON.parse(zlib.gunzipSync(Buffer.from(g, 'base64')).toString()); KM_MEM = { at: Date.now(), data }; return data; } } catch (_) { } }
+  const data = await keymarkBuild();
+  if (hasRedis()) { try { await redis([['SET', 'keymark:data', zlib.gzipSync(JSON.stringify(data)).toString('base64'), 'EX', String(30 * 86400)]]); } catch (_) { } }
+  KM_MEM = { at: Date.now(), data }; return data;
 }
