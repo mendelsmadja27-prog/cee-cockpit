@@ -34,7 +34,7 @@ function dpBlocks(ds, opt) {
     <div class="dp-head"><div><div class="dp-band">DEVIS ${esc(num)}</div>
       <div class="dp-meta">Numéro client : ${esc(d0.ref || '')}<br>Date : ${esc(frDate(opt.date))}${opt.validite ? `<br>Validité : ${esc(opt.validite)}` : ''}</div>
       <div class="dp-box"><div class="dp-lab">Adresse des travaux</div><b>${esc(d0.batiment || C.raison || '')}</b><br>${esc(T.adresse || '')}${K.nom ? `<br>Contact sur site : ${esc(K.nom)}${K.tel ? ', ' + esc(K.tel) : ''}` : ''}</div></div>
-      <div class="dp-box dp-cli"><div class="dp-lab">Client</div><b class="dp-cn">${esc(C.raison || '')}</b><br>${C.coBenef ? esc(C.coBenef) + '<br>' : ''}${C.siret ? 'SIRET : ' + esc(C.siret) + '<br>' : ''}${esc(C.adressePostale || C.siege || '')}${C.tel || K.tel || C.contactTel ? '<br>Tél : ' + esc(C.tel || C.contactTel || K.tel) : ''}${C.email || C.contactEmail || K.email ? '<br>E-mail : ' + esc(C.email || C.contactEmail || K.email) : ''}${Sg.nom ? `<br>Représenté par : ${esc(Sg.nom)}${Sg.fonction ? ', ' + esc(Sg.fonction) : ''}` : ''}${typo ? `<br><span class="dp-tag">${esc(typo)}</span>` : ''}</div></div>` });
+      <div class="dp-box dp-cli"><div class="dp-lab">Client</div><b class="dp-cn">${esc(C.raison || '')}</b><br>${C.coBenef ? esc(C.coBenef) + '<br>' : ''}${C.siret ? 'SIRET : ' + esc(C.siret) + '<br>' : ''}${esc(C.adressePostale || C.siege || '')}${C.tel || K.tel || C.contactTel ? '<br>Tél : ' + esc(C.tel || C.contactTel || K.tel) : ''}${C.email || C.contactEmail || K.email ? '<br>E-mail : ' + esc(C.email || C.contactEmail || K.email) : ''}${Sg.nom ? `<br>Représenté par : ${esc(Sg.nom)}${Sg.fonction ? ', ' + esc(Sg.fonction) : ''}` : ''}${typo ? `<br><span class="dp-tag">${esc(typo)}</span>` : ''}${dpCliExtra(d0)}</div></div>` });
   if (ds.length > 1) B.push({ t: 'b', h: `<div class="dp-sum-ops"><b>Ce devis regroupe ${ds.length} opérations :</b> ${ds.map((d, i) => `Lot ${i + 1}, ${esc(d.fiche || 'travaux')}`).join(' ; ')}.</div>` });
   const totals = { ht: 0, tva: 0, ttc: 0, prime: 0, tvaBy: {} };
   ds.forEach((d, i) => {
@@ -198,4 +198,15 @@ if (typeof tabDevis === 'function') {
     } catch (e) { console.error(e); }
     return r;
   };
+}
+
+// zone climatique et catégorie du ménage dans l'encadré du client (particuliers)
+function dpCliExtra(d) {
+  const T = d.travaux || {}, z = T.zone || (typeof CEE !== 'undefined' && T.cp ? CEE.zoneOf(CEE.depFromCP(T.cp)) : ''), out = [];
+  if (z) out.push('Zone climatique : ' + z);
+  if (typeof isB2C === 'function' && isB2C(d) && typeof categorieMenage === 'function' && typeof menageRetenu === 'function') {
+    const cat = categorieMenage(menageRetenu(d), T.cp || ((d.client || {}).adrGeo || {}).cp);
+    if (cat) out.push('Catégorie du ménage : ' + CAT_LAB[cat]);
+  }
+  return out.length ? '<br>' + out.map(esc).join('<br>') : '';
 }

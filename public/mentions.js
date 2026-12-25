@@ -65,6 +65,14 @@ if (typeof dpLots === 'function') {
     const m = mentionsOf(d);
     const txt = 'Mentions de la fiche ' + d.fiche + ' :\n' + m.spec.map(x => '– ' + x.t + (x.v ? ' : ' + x.v : '')).join('\n');
     r.cee = r.cee.map((l, i) => i === r.cee.length - 1 ? Object.assign({}, l, { designation: (l.designation ? l.designation + '\n' : '') + txt }) : l);
+    if (typeof FPAC !== 'undefined' && FPAC[d.fiche] && typeof pacPuissTxt === 'function') {
+      const pw = pacPuissTxt(d);
+      if (pw.length) {
+        let done = false;
+        r.lots = r.lots.map(g => Object.assign({}, g, { lines: g.lines.map(l => { if (done || !/pompe à chaleur/i.test(l.titre || '')) return l; done = true; return Object.assign({}, l, { designation: (l.designation ? l.designation + '\n' : '') + pw.join('\n') }); }) }));
+        if (!done) r.cee = r.cee.map((l, i) => i === r.cee.length - 1 ? Object.assign({}, l, { designation: l.designation + '\n' + pw.join('\n') }) : l);
+      }
+    }
     return r;
   };
 }
@@ -128,6 +136,11 @@ function f171Card(d) {
       <label class="f">ETAS ${bt ? '35' : '55'} °C, climat moyen (%)<input id="f1E" inputmode="decimal" value="${esc(etas || '')}" placeholder="repris de la PAC choisie"></label>
       <label class="f">Équipement remplacé${sel('f1Rem', [['', '— à préciser —'], ['fossile', 'Chaudière au gaz, au fioul ou au charbon'], ['autre', 'Autre (électrique, bois, aucun)']], P.remplace || '')}</label>
       <label class="f">Zone climatique<input value="${esc(zone || '')}" readonly></label></div>
+    ${(() => { const o = pacPuiss(d); return `<div class="grid g3" style="margin-top:var(--space-2)">
+      <label class="f">Puissance PAC à Tbase sans appoint (kW)<input id="f1Pt" inputmode="decimal" value="${esc(P.pTbase || '')}" placeholder="${o.p !== null && !n(P.pTbase) ? fnum(o.p, 1) + ' (estimation)' : 'doc. fabricant (Pdh)'}"></label>
+      <label class="f">Appoint intégré d'origine (kW)<input id="f1Ai" inputmode="decimal" value="${esc(P.appointInt || '')}" placeholder="0 si aucun"></label>
+      <label class="f">Appoint ajouté (kW)<input id="f1Aa" inputmode="decimal" value="${esc(P.appointAj || '')}" placeholder="${o.appAjAuto ? fnum(o.appAj, 1) + ' (lu sur le devis)' : '0 si aucun'}"></label></div>
+      <p class="small muted" style="margin:4px 0 0">${o.tb === null ? 'Température de base du site non renseignée (onglet Site & travaux).' : o.p === null ? `Tbase ${String(o.tb).replace('.', ',')} °C : saisissez la puissance à Tbase de la documentation du fabricant.` : `Tbase ${String(o.tb).replace('.', ',')} °C : ${fnum(o.p, 1)} kW, ${esc(o.src)}${o.sousTbiv ? ' ; Tbase sous la T bivalente, valeur à Tbiv, à confirmer par la doc fabricant' : ''}.`}${o.p !== null && (o.appInt || o.appAj) ? ` Avec appoint : <b>${fnum(o.p + o.appInt + o.appAj, 1)} kW</b>.` : ''} Ces puissances sont reprises sur le devis, sous la PAC.</p>`; })()}
     ${etasN && etasN < seuil ? `<div class="alert bad small">ETAS de ${etasN} % sous le seuil de ${seuil} % (${bt ? 'basse' : 'moyenne ou haute'} température) : non éligible.</div>` : ''}
     ${r && r.k && etasN < F.palier ? `<div class="alert info small">ETAS de ${etasN} % : palier 111 à ${F.palier} %. Une PAC à ${F.palier} % ou plus donnerait ${fnum(Math.round((T.base[0][1] - T.base[1][1]) * r.fs * r.fz))} kWh cumac de plus avant bonification.</div>` : ''}
     ${!r ? '<p class="small muted">Renseignez la surface chauffée et l\'ETAS (ou choisissez une PAC agréée) pour calculer le volume.</p>' : !r.k ? `<div class="alert bad small">${esc(r.motif)}</div>` : `
@@ -181,7 +194,8 @@ if (typeof tabDevis === 'function') {
       const P = D.pacIndiv;
       const on = (id, fn) => { const el = $('#' + id); if (el) el.onchange = () => { fn(el.value.replace(',', '.')); pacAuto(D); if (typeof refreshCeeLine === 'function') refreshCeeLine(); dirtyD(); tabDevis(); }; };
       const aj = $('#f1Ajust'); if (aj) aj.onclick = () => { const r = devisSurPrime(D); if (r) { dirtyD(); tabDevis(); toast(`Devis ramené à ${euro(r)} TTC : reste à charge 0 €`); } };
-      on('f1Log', v => P.logement = v); on('f1S', v => P.surface = v); on('f1E', v => P.etasManuel = v); on('f1Rem', v => P.remplace = v);
+      on('f1Log', v => P.logement = v); on('f1S', v => P.surface = v); on('f1E', v => P.etasManuel = v); on('f1Rem', v => P.remplace = v); on('f1Pt', v => P.pTbase = v); on('f1Ai', v => P.appointInt = v); on('f1Aa', v => P.appointAj = v);
+      if (typeof CA !== 'undefined' && !CA.km && !CA.kmLoading) { CA.kmLoading = 1; lookup('keymark', {}).then(r => { CA.km = r.data || {}; CA.kmSrc = r.source; if ($('#f171Card') && curTab() === 'devis') { $('#f171Card').remove(); tabDevis(); } }).catch(() => { CA.km = {}; }); }
     }
     if (!$('#mtCard')) { const last = [...$$('#tab .card')].pop(); const h = mentionsCard(D); if (h && last) last.insertAdjacentHTML('afterend', h); }
     const rg = $('#mtRegul'); if (rg) rg.onchange = () => { (D.pacIndiv = D.pacIndiv || {}).regulClasse = rg.value; dirtyD(); tabDevis(); };
@@ -262,4 +276,33 @@ function devisSurPrime(d) {
   const big = L.reduce((a, l) => ttcOf(l) > ttcOf(a) ? l : a, L[0]);
   for (let i = 0; i < 3 && Math.abs(tot() - cible) >= 0.01; i++) big.puHT = Math.round((n(big.puHT) + (cible - tot()) / (1 + n(big.tva) / 100) / n(big.qte)) * 100) / 100;
   return tot();
+}
+
+/* ---------- BAR-TH-171 / 172 : puissance de la PAC à Tbase sans appoint, appoints ----------
+   Ordre des sources : valeur saisie (documentation du fabricant, Pdh à Tbase) ; sinon estimation Keymark (Pdesign, T bivalente, climat moyen) ;
+   sinon interpolation des puissances EPREL. EPREL et Keymark ne publient pas la puissance réelle à Tbase. */
+const kwOf = t => { const m = String(t || '').match(/(\d+(?:[.,]\d+)?)\s*kW\b/i); return m ? n(m[1].replace(',', '.')) : 0; };
+function pacPuiss(d) {
+  const P = d.pacIndiv || {}, s = P.sel || {}, k = (P.temp || 'mt') === 'bt' ? '35' : '55';
+  const tbRaw = (d.travaux || {}).tbase, tb = tbRaw === undefined || tbRaw === '' || !isFinite(+tbRaw) ? null : +tbRaw;
+  const o = { tb, k, p: null, src: '' };
+  if (n(P.pTbase)) { o.p = n(P.pTbase); o.src = 'documentation du fabricant'; }
+  else if (tb !== null && typeof CA !== 'undefined' && CA.km && s.agr && CA.km[s.agr] && CA.km[s.agr].p[k + 'A']) {
+    const [pd, tbiv] = CA.km[s.agr].p[k + 'A'];
+    if (pd != null && tbiv != null) { const t = Math.max(tb, tbiv); o.p = Math.round(pd * (16 - t) / 26 * 10) / 10; o.src = `estimation Keymark (Pdesign ${pd} kW, T bivalente ${tbiv} °C)`; o.sousTbiv = tb < tbiv; }
+  }
+  if (o.p === null && tb !== null && P.eprel && typeof piPAtTbase === 'function') { const r = piPAtTbase(P.eprel, P.temp || 'mt', tb); if (r) { o.p = r.p; o.src = 'estimation EPREL'; } }
+  // appoints : intégré d'origine (saisi) ; ajouté : saisi, sinon lu sur une ligne du devis (appoint, résistance, thermoplongeur, chaudière… avec « x kW »)
+  o.appInt = n(P.appointInt) || 0;
+  const la = ((d.devis || {}).lines || []).find(l => l.kind !== 'cee' && /appoint|r[ée]sistance|thermoplongeur|chaudi[eè]re|kit [ée]lectrique/i.test((l.titre || '') + ' ' + (l.designation || '')) && kwOf((l.titre || '') + ' ' + (l.designation || '')));
+  o.appAj = n(P.appointAj) || (la ? kwOf((la.titre || '') + ' ' + la.designation) : 0); o.appAjAuto = !n(P.appointAj) && !!la;
+  return o;
+}
+function pacPuissTxt(d) {
+  const o = pacPuiss(d), L = [];
+  if (o.p !== null) L.push(`Puissance de la PAC seule à la température de base du site (${String(o.tb ?? '').replace('.', ',')} °C), sans appoint : ${fnum(o.p, 1)} kW`);
+  if (o.appInt) L.push(`Appoint électrique intégré d'origine à la PAC : ${fnum(o.appInt, 1)} kW`);
+  if (o.appAj) L.push(`Appoint ajouté : ${fnum(o.appAj, 1)} kW`);
+  if (o.p !== null && (o.appInt || o.appAj)) L.push(`Puissance totale disponible à Tbase avec appoint : ${fnum(o.p + o.appInt + o.appAj, 1)} kW`);
+  return L;
 }
