@@ -137,7 +137,7 @@ function f171Card(d) {
     ${(() => { const F = comp(d).fin || {}, pr = F.prec, del = findDel(d.delegataire) || {}, prec = v.cat && isPrecaire(v.cat);
       const prix = prec ? (pr ? pr.pPr : '') : n((d.fin || {}).prixMWh || del.prixMWh);
       return `<tr><td>Valorisation</td><td>${!v.cat ? 'Catégorie du ménage inconnue : renseignez les avis d\'imposition.' : prec ? `<span class="pill g">CEE précarité</span> ménage ${esc(CAT_LAB[v.cat].toLowerCase())}` : `<span class="pill">CEE classiques</span> ménage ${esc(CAT_LAB[v.cat].toLowerCase())}`}${F.valo ? ` : ${fnum(Math.round(v.total / 1000))} MWhc × ${fnum(prix || F.prixMWh, 2)} € = <b>${euro(F.valo)} TTC</b>` : ''}${prec && pr && pr.prixManquant ? ` <span class="pill w">prix précarité du délégataire non renseigné : prix classique utilisé</span>` : ''}</td></tr>
-      ${F.valo ? `<tr><td>Prime au devis</td><td><b>${euro(F.primeTTC)} TTC</b>${F.primeAuto === 'devis' ? ` (ramenée au total du devis, ${euro(F.devisTTC)} TTC : pas de reste à charge)` : F.primeAuto === 'valo' ? ' (toute la valorisation)' : ' (saisie dans Finances)'} · reste à charge client <b>${euro(F.resteCharge)}</b>${F.resteCharge > 0 ? ' : le prix de vente dépasse les CEE' : ''}</td></tr>` : ''}`; })()}</table>`}
+      ${F.valo ? `<tr><td>Prime au devis</td><td><b>${euro(F.primeTTC)} TTC</b>${F.primeAuto === 'devis' ? ` (ramenée au total du devis, ${euro(F.devisTTC)} TTC : pas de reste à charge)` : F.primeAuto === 'valo' ? ' (toute la valorisation)' : ' (saisie dans Finances)'} · reste à charge client <b>${euro(F.resteCharge)}</b>${F.resteCharge > 0 ? ` : le devis fait ${euro(F.devisTTC)} TTC pour ${euro(F.primeTTC)} de prime TTC. <button class="btn s p" type="button" id="f1Ajust">Ramener le devis à la prime (reste à charge 0 €)</button>` : ''}</td></tr>` : ''}`; })()}</table>`}
     <p class="small muted">Surface = pièces équipées d'un émetteur alimenté par la PAC. Basse température : plancher, plafond, mur chauffant ou ventilo-convecteurs ; moyenne ou haute température pour les autres émetteurs ou si la PAC produit l'eau chaude.</p></div>`;
 }
 
@@ -180,6 +180,7 @@ if (typeof tabDevis === 'function') {
       const corr = $('#piCorr'); (corr || host).insertAdjacentHTML('beforebegin', f171Card(D));
       const P = D.pacIndiv;
       const on = (id, fn) => { const el = $('#' + id); if (el) el.onchange = () => { fn(el.value.replace(',', '.')); pacAuto(D); if (typeof refreshCeeLine === 'function') refreshCeeLine(); dirtyD(); tabDevis(); }; };
+      const aj = $('#f1Ajust'); if (aj) aj.onclick = () => { const r = devisSurPrime(D); if (r) { dirtyD(); tabDevis(); toast(`Devis ramené à ${euro(r)} TTC : reste à charge 0 €`); } };
       on('f1Log', v => P.logement = v); on('f1S', v => P.surface = v); on('f1E', v => P.etasManuel = v); on('f1Rem', v => P.remplace = v);
     }
     if (!$('#mtCard')) { const last = [...$$('#tab .card')].pop(); const h = mentionsCard(D); if (h && last) last.insertAdjacentHTML('afterend', h); }
@@ -245,4 +246,20 @@ if (typeof comp === 'function') {
     c.fin = CEE.finance(f, { kwh: c.fin.kwh }); if (prec) c.fin.prec = prec; c.fin.primeAuto = ttc > 0 && ttc < valo ? 'devis' : 'valo';
     return c;
   };
+}
+
+/* Ramène le TTC du devis sur la prime CEE : le forfait de main d'œuvre absorbe l'écart s'il existe, sinon tous les prix baissent dans la même proportion */
+function devisSurPrime(d) {
+  const L = ((d.devis || {}).lines || []).filter(l => l.kind !== 'cee' && n(l.qte) && n(l.puHT));
+  const F = comp(d).fin, cible = Math.round(n(F.valo) * 100) / 100;
+  const ttcOf = l => Math.round(n(l.qte) * n(l.puHT) * 100) / 100 * (1 + n(l.tva) / 100);
+  const tot = () => Math.round(L.reduce((s, l) => s + ttcOf(l), 0) * 100) / 100;
+  if (!L.length || !cible || tot() <= cible) return 0;
+  const fo = L.find(l => l.kind === 'forfait'), autres = L.filter(l => l !== fo).reduce((s, l) => s + ttcOf(l), 0);
+  if (fo && cible - autres > 0) fo.puHT = Math.round((cible - autres) / (1 + n(fo.tva) / 100) / n(fo.qte) * 100) / 100;
+  else { const k = cible / tot(); L.forEach(l => l.puHT = Math.round(n(l.puHT) * k * 100) / 100); }
+  // reliquat d'arrondi sur la ligne la plus chère
+  const big = L.reduce((a, l) => ttcOf(l) > ttcOf(a) ? l : a, L[0]);
+  for (let i = 0; i < 3 && Math.abs(tot() - cible) >= 0.01; i++) big.puHT = Math.round((n(big.puHT) + (cible - tot()) / (1 + n(big.tva) / 100) / n(big.qte)) * 100) / 100;
+  return tot();
 }
