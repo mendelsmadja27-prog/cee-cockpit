@@ -136,7 +136,8 @@ function f171Card(d) {
     <tr class="tot"><td><b>Volume retenu</b></td><td><b>${fnum(v.total)} kWh cumac</b> (${fnum(Math.round(v.total / 1000))} MWh cumac), reporté automatiquement sur le devis et dans la marge</td></tr>
     ${(() => { const F = comp(d).fin || {}, pr = F.prec, del = findDel(d.delegataire) || {}, prec = v.cat && isPrecaire(v.cat);
       const prix = prec ? (pr ? pr.pPr : '') : n((d.fin || {}).prixMWh || del.prixMWh);
-      return `<tr><td>Valorisation</td><td>${!v.cat ? 'Catégorie du ménage inconnue : renseignez les avis d\'imposition.' : prec ? `<span class="pill g">CEE précarité</span> ménage ${esc(CAT_LAB[v.cat].toLowerCase())}` : `<span class="pill">CEE classiques</span> ménage ${esc(CAT_LAB[v.cat].toLowerCase())}`}${F.valo ? ` : ${fnum(Math.round(v.total / 1000))} MWhc × ${fnum(prix || F.prixMWh, 2)} € = <b>${euro(F.valo)}</b>` : ''}${prec && pr && pr.prixManquant ? ` <span class="pill w">prix précarité du délégataire non renseigné : prix classique utilisé</span>` : ''}</td></tr>`; })()}</table>`}
+      return `<tr><td>Valorisation</td><td>${!v.cat ? 'Catégorie du ménage inconnue : renseignez les avis d\'imposition.' : prec ? `<span class="pill g">CEE précarité</span> ménage ${esc(CAT_LAB[v.cat].toLowerCase())}` : `<span class="pill">CEE classiques</span> ménage ${esc(CAT_LAB[v.cat].toLowerCase())}`}${F.valo ? ` : ${fnum(Math.round(v.total / 1000))} MWhc × ${fnum(prix || F.prixMWh, 2)} € = <b>${euro(F.valo)} TTC</b>` : ''}${prec && pr && pr.prixManquant ? ` <span class="pill w">prix précarité du délégataire non renseigné : prix classique utilisé</span>` : ''}</td></tr>
+      ${F.valo ? `<tr><td>Prime au devis</td><td><b>${euro(F.primeTTC)} TTC</b>${F.primeAuto === 'devis' ? ` (ramenée au total du devis, ${euro(F.devisTTC)} TTC : pas de reste à charge)` : F.primeAuto === 'valo' ? ' (toute la valorisation)' : ' (saisie dans Finances)'} · reste à charge client <b>${euro(F.resteCharge)}</b>${F.resteCharge > 0 ? ' : le prix de vente dépasse les CEE' : ''}</td></tr>` : ''}`; })()}</table>`}
     <p class="small muted">Surface = pièces équipées d'un émetteur alimenté par la PAC. Basse température : plancher, plafond, mur chauffant ou ventilo-convecteurs ; moyenne ou haute température pour les autres émetteurs ou si la PAC produit l'eau chaude.</p></div>`;
 }
 
@@ -235,8 +236,13 @@ if (typeof comp === 'function') {
     const dd = d === undefined ? D : d, c = _compB2C(dd);
     if (!dd || !c || !c.fin || !(typeof isB2C === 'function' && isB2C(dd))) return c;
     const f0 = dd.fin || {}; if (f0.primeTTC !== undefined && f0.primeTTC !== '') return c;
-    const prec = c.fin.prec, f = Object.assign({}, f0, { prixMWh: c.fin.prixMWh, plancherPct: c.fin.plancherPct, primeTTC: String(Math.round(c.fin.valo * 100) / 100) });
-    c.fin = CEE.finance(f, { kwh: c.fin.kwh }); if (prec) c.fin.prec = prec; c.fin.primeAuto = 'valo';
+    // prime TTC = valorisation, ramenée au TTC du devis s'il est plus bas : pas de reste à charge tant que le prix de vente ne dépasse pas les CEE
+    const L = ((dd.devis || {}).lines || []).filter(l => l.kind !== 'cee');
+    const ttc = Math.round(L.reduce((s, l) => s + Math.round(n(l.qte) * n(l.puHT) * 100) / 100 * (1 + n(l.tva) / 100), 0) * 100) / 100;
+    const valo = Math.round(c.fin.valo * 100) / 100, prime = ttc > 0 ? Math.min(valo, ttc) : valo;
+    const prec = c.fin.prec, f = Object.assign({}, f0, { prixMWh: c.fin.prixMWh, plancherPct: c.fin.plancherPct, primeTTC: String(prime) });
+    if (ttc > 0) f.devisTTC = String(ttc);
+    c.fin = CEE.finance(f, { kwh: c.fin.kwh }); if (prec) c.fin.prec = prec; c.fin.primeAuto = ttc > 0 && ttc < valo ? 'devis' : 'valo';
     return c;
   };
 }

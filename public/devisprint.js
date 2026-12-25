@@ -50,7 +50,7 @@ function dpBlocks(ds, opt) {
         B.push({ t: 'row', h: `<tr><td><b>${esc(l.titre || '')}</b>${l.designation ? `<div class="dp-d">${dpNl(l.designation)}</div>` : ''}</td><td class="r">${fnum(n(l.qte), 2)}${l.unite ? ' ' + esc(l.unite) : ''}</td><td class="r">${dpEur(n(l.puHT))}</td><td class="r">${dpEur(ht)}</td><td class="r">${fnum(n(l.tva), 1)} %</td></tr>` });
       });
     });
-    B.push({ t: 'row', h: `<tr class="dp-st"><td colspan="3">${lot ? `Sous-total ${lot}` : 'Sous-total'} HT${!lib ? ` <span class="dp-prime">Prime CEE de l'opération : ${dpEur(F.primeTTC)}</span>` : ''}</td><td class="r">${dpEur(t.ht)}</td><td></td></tr>` });
+    B.push({ t: 'row', h: `<tr class="dp-st"><td colspan="3">${lot ? `Sous-total ${lot}` : 'Sous-total'} HT${!lib ? ` <span class="dp-prime">Prime CEE de l'opération : ${dpEur(F.primeTTC)} TTC</span>` : ''}</td><td class="r">${dpEur(t.ht)}</td><td></td></tr>` });
     totals.ht += t.ht; totals.tva += t.tva; totals.ttc += t.ttc; if (!lib) totals.prime += n(F.primeTTC);
   });
   const del = (S.delegataires || []).find(x => x.nom === d0.delegataire) || {};
