@@ -64,9 +64,20 @@ menageCard = function () {
   const st = m.statut || 'occupant', proprio = st !== 'locataire';
   const docs = D.docs = D.docs || {};
   const up = (key, lab) => { const d = docs[key] || {}; return `<div class="b2cdoc"><span>${lab}</span>${d.url ? `<a class="btn s" href="${esc(d.url)}" target="_blank" rel="noopener">Ouvrir</a>` : '<span class="pill w">à fournir</span>'}<label class="btn s">${d.url ? 'Remplacer' : 'Téléverser'}<input type="file" class="hide" data-b2cup="${key}" accept=".pdf,image/*"></label></div>`; };
-  const avisRows = x.avis.map((a, i) => `<tr><td><input data-av="${i}.nom" value="${esc(a.nom || '')}" placeholder="Déclarant(s)" aria-label="Déclarant"></td><td><input data-av="${i}.annee" value="${esc(a.annee || '')}" inputmode="numeric" style="width:80px" aria-label="Année des revenus"></td><td><input data-av="${i}.rfr" value="${esc(a.rfr ?? '')}" inputmode="decimal" style="width:120px" aria-label="Revenu fiscal de référence"></td><td><input data-av="${i}.parts" value="${esc(a.parts || '')}" inputmode="decimal" style="width:70px" aria-label="Nombre de parts"></td>
-    <td><label class="pchk"><input type="checkbox" data-av="${i}.memeAdresse" ${a.memeAdresse !== false ? 'checked' : ''}> à l'adresse des travaux</label></td>
-    <td class="nw">${(docs['avis' + i] || {}).url ? `<a class="btn s" href="${esc(docs['avis' + i].url)}" target="_blank" rel="noopener">Avis</a>` : ''}<label class="btn s">${(docs['avis' + i] || {}).url ? 'Remplacer' : 'Joindre l\'avis'}<input type="file" class="hide" data-b2cup="avis${i}" accept=".pdf,image/*"></label>${x.avis.length > 1 ? ` <button class="btn s d" type="button" data-avdel="${i}" aria-label="Retirer cet avis">Retirer</button>` : ''}</td></tr>`).join('');
+  const d13 = v => /^\d{13}$/.test(String(v || '').replace(/\s/g, ''));
+  const avisRows = x.avis.map((a, i) => { const ok13 = d13(a.numFiscal) && d13(a.refAvis), av = docs['avis' + i] || {};
+    return `<div class="avb"><div class="grid g3">
+      <label class="f">Déclarant(s)<input data-av="${i}.nom" value="${esc(a.nom || '')}" placeholder="Nom et prénom"></label>
+      <label class="f">Numéro fiscal (13 chiffres)<input data-av="${i}.numFiscal" value="${esc(a.numFiscal || '')}" inputmode="numeric" maxlength="16" autocomplete="off" class="${a.numFiscal && !d13(a.numFiscal) ? 'bad' : ''}"></label>
+      <label class="f">Référence de l'avis (13 chiffres)<input data-av="${i}.refAvis" value="${esc(a.refAvis || '')}" inputmode="numeric" maxlength="16" autocomplete="off" class="${a.refAvis && !d13(a.refAvis) ? 'bad' : ''}"></label>
+      <label class="f">Revenu fiscal de référence (€)<input data-av="${i}.rfr" value="${esc(a.rfr ?? '')}" inputmode="decimal"></label>
+      <label class="f">Nombre de parts<input data-av="${i}.parts" value="${esc(a.parts || '')}" inputmode="decimal"></label>
+      <label class="f">Revenus de l'année<input data-av="${i}.annee" value="${esc(a.annee || '')}" inputmode="numeric"></label></div>
+      <div class="row avact"><label class="pchk"><input type="checkbox" data-av="${i}.memeAdresse" ${a.memeAdresse !== false ? 'checked' : ''}> Avis à l'adresse des travaux</label>
+        <button class="btn s" type="button" data-avverif="${i}" ${ok13 ? '' : 'disabled title="Saisissez le numéro fiscal et la référence de l\'avis (13 chiffres chacun)"'}>Vérifier sur impots.gouv.fr</button>
+        ${a.verifie ? `<span class="pill g">Vérifié conforme le ${frDate(a.verifie)}${a.verifiePar ? ' par ' + esc(a.verifiePar) : ''}</span> <button class="btn s" type="button" data-avunverif="${i}">Annuler</button>` : `<button class="btn s" type="button" data-avok="${i}" ${ok13 && a.rfr ? '' : 'disabled'}>Marquer conforme</button>`}
+        ${av.url ? `<a class="btn s" href="${esc(av.url)}" target="_blank" rel="noopener">Avis joint</a>` : ''}<label class="btn s">${av.url ? 'Remplacer l\'avis' : 'Joindre l\'avis'}<input type="file" class="hide" data-b2cup="avis${i}" accept=".pdf,image/*"></label>
+        ${x.avis.length > 1 ? `<button class="btn s d" type="button" data-avdel="${i}" aria-label="Retirer cet avis">Retirer</button>` : ''}</div></div>`; }).join('');
   const horsAdresse = x.avis.some(a => a.memeAdresse === false);
   return `<div class="card" id="mnCard"><h2>Bénéficiaire particulier : logement et revenus</h2>
     <p class="sub">Plafonds 2026 ${idf ? 'Île-de-France' : 'hors Île-de-France'}${cpT ? ' (code postal ' + esc(cpT) + ')' : ' (code postal à renseigner)'}. Un logement loué : ce sont les revenus du locataire qui comptent.</p>
@@ -78,9 +89,10 @@ menageCard = function () {
     ${m.rp === 'non' ? '<div class="alert bad small">Résidence secondaire : la plupart des fiches résidentielles et toutes les bonifications PAC exigent une résidence principale.</div>' : ''}
     <h3>Avis d'imposition ${st === 'bailleur' ? 'du locataire' : ''}</h3>
     <p class="small muted">Un avis par foyer fiscal vivant dans le logement (ex. couple non marié : deux avis). Le revenu fiscal de référence retenu est la somme des avis.</p>
-    <div style="overflow-x:auto"><table class="tbl small"><thead><tr><th>Déclarant(s)</th><th>Revenus de</th><th>Revenu fiscal de référence (€)</th><th>Parts</th><th>Adresse</th><th></th></tr></thead><tbody>${avisRows}</tbody></table></div>
+    <p class="small muted">Vérification : saisissez le numéro fiscal et la référence de l'avis, cliquez sur « Vérifier sur impots.gouv.fr » (les deux numéros sont copiés, le service officiel s'ouvre), collez-les, comparez le revenu fiscal de référence et les parts affichés, puis « Marquer conforme ». Le service confirme aussi qu'il s'agit du dernier avis émis.</p>
+    ${avisRows}
     <button class="btn s" type="button" id="avAdd" style="margin-top:6px">Ajouter un avis d'imposition</button>
-    <div class="alert ${cat ? (isPrecaire(cat) ? 'ok' : 'info') : 'warn'} small" style="margin-top:var(--space-3)">${cat ? `Revenu fiscal de référence total : <b>${fnum(n(x.rfr))} €</b> pour ${x.personnes} personne(s). Catégorie CEE : <b>${CAT_LAB[cat]}</b> (plafonds ${fnum(plafond('tresModeste', idf, x.personnes))} € très modeste, ${fnum(plafond('precarite', idf, x.personnes))} € modeste, ${fnum(plafond('intermediaire', idf, x.personnes))} € intermédiaire).` : 'Renseignez le nombre de personnes et le revenu fiscal de référence de chaque avis pour connaître la catégorie.'}</div>
+    <div class="alert ${cat ? (isPrecaire(cat) ? 'ok' : 'info') : 'warn'} small" style="margin-top:var(--space-3)">${cat ? `Revenu fiscal de référence total : <b>${fnum(n(x.rfr))} €</b> pour ${x.personnes} personne(s). Catégorie CEE : <b>${CAT_LAB[cat]}</b>${x.avis.some(a => !a.verifie) ? ' <span class="pill w">avis non vérifié</span>' : ' <span class="pill g">avis vérifiés</span>'} (plafonds ${fnum(plafond('tresModeste', idf, x.personnes))} € très modeste, ${fnum(plafond('precarite', idf, x.personnes))} € modeste, ${fnum(plafond('intermediaire', idf, x.personnes))} € intermédiaire).` : 'Renseignez le nombre de personnes et le revenu fiscal de référence de chaque avis pour connaître la catégorie.'}</div>
     <h3>Justificatifs</h3>
     ${horsAdresse ? '<div class="alert warn small">Un avis n\'est pas à l\'adresse des travaux : le justificatif de domicile à cette adresse est indispensable.</div>' : ''}
     <div class="b2cdocs">${up('justifDomicile', 'Justificatif de domicile à l\'adresse des travaux (moins de 3 mois)')}
@@ -92,7 +104,9 @@ document.addEventListener('change', async e => {
   const t = e.target; if (!D || !t.closest) return;
   if (t.matches('[data-av]')) {
     const { x } = foyerOf(D), [i, f] = t.dataset.av.split('.');
-    x.avis[+i][f] = t.type === 'checkbox' ? t.checked : t.value; b2cTotal(x);
+    x.avis[+i][f] = t.type === 'checkbox' ? t.checked : (f === 'numFiscal' || f === 'refAvis') ? t.value.replace(/\s/g, '') : t.value;
+    if (['numFiscal', 'refAvis', 'rfr', 'parts'].includes(f)) { delete x.avis[+i].verifie; delete x.avis[+i].verifiePar; }
+    b2cTotal(x);
     if (typeof syncKwh === 'function') syncKwh(D); dirtyD(); b2cRefresh(); return;
   }
   if (t.id === 'mnLieuDit') { D.menage.lieuDit = !!t.value; dirtyD(); b2cRefresh(); return; }
@@ -110,6 +124,12 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('click', e => {
   const t = e.target; if (!D || !t.closest) return;
+  const vf = t.closest('[data-avverif]');
+  if (vf) { const { x } = foyerOf(D), a = x.avis[+vf.dataset.avverif], nf = String(a.numFiscal || '').replace(/\s/g, ''), ra = String(a.refAvis || '').replace(/\s/g, '');
+    try { navigator.clipboard.writeText(nf + '\t' + ra); toast('Numéro fiscal ' + nf + ' et référence ' + ra + ' copiés'); } catch (_) { toast('Numéro fiscal ' + nf + ', référence ' + ra); }
+    window.open('https://www.impots.gouv.fr/verifavis2-api/front', '_blank', 'noopener'); return; }
+  const okb = t.closest('[data-avok]'); if (okb) { const { x } = foyerOf(D), a = x.avis[+okb.dataset.avok]; a.verifie = today(); a.verifiePar = (typeof ME !== 'undefined' && ME && ME.nom) || ''; dirtyD(); b2cRefresh(); return; }
+  const un = t.closest('[data-avunverif]'); if (un) { const { x } = foyerOf(D), a = x.avis[+un.dataset.avunverif]; delete a.verifie; delete a.verifiePar; dirtyD(); b2cRefresh(); return; }
   if (t.id === 'avAdd') { const { x } = foyerOf(D); x.avis.push({ nom: '', annee: String(new Date().getFullYear() - 1), rfr: '', parts: '', memeAdresse: true }); dirtyD(); b2cRefresh(); }
   const del = t.closest('[data-avdel]'); if (del) { const { x } = foyerOf(D); x.avis.splice(+del.dataset.avdel, 1); b2cTotal(x); if (typeof syncKwh === 'function') syncKwh(D); dirtyD(); b2cRefresh(); }
 });
@@ -157,6 +177,9 @@ if (typeof renderDossier === 'function') {
 
 document.head.insertAdjacentHTML('beforeend', `<style>
 #mnCard table input{min-width:0}
+#mnCard .avb{border:1px solid var(--color-rule);border-radius:8px;padding:var(--space-3);margin-bottom:var(--space-2)}
+#mnCard .avact{gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+#mnCard input.bad{border-color:var(--color-red,#b42318)}
 #mnCard .pchk{display:flex;gap:6px;align-items:center;white-space:nowrap}
 .b2cdocs{display:grid;gap:var(--space-2)}
 .b2cdoc{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
