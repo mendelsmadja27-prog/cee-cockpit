@@ -251,6 +251,7 @@ const PAC_INDIV_BAREME = {
 };
 function pacIndivKwh(fiche, cat, base) { const b = (PAC_INDIV_BAREME[fiche] || {})[cat || 'autres']; if (!b || !n(base)) return null; let k = n(base) * b[0] + b[1]; if (b[2]) k = Math.min(k, b[2]); return { k: Math.round(k), b }; }
 function pacIndivBareme(d, cat, base) {
+  if (typeof FPAC !== 'undefined' && FPAC[d.fiche]) return '<p class="small muted">Volume calculé automatiquement dans le cadre « Volume CEE » ci-dessous (forfait de la fiche et bonification).</p>';
   if (!PAC_INDIV_BAREME[d.fiche]) return '';
   const r = pacIndivKwh(d.fiche, cat, base);
   if (!cat) return `<div class="alert info small">Bonification PAC (arrêté du 8/12/2026) : renseignez les revenus du ménage pour calculer le barème.</div>`;

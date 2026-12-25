@@ -69,35 +69,72 @@ if (typeof dpLots === 'function') {
   };
 }
 
-/* ---------- BAR-TH-171 : forfait de la fiche (vA78.4, opérations engagées depuis le 01/01/2026) ----------
-   Montant de base selon le logement et l'ETAS (palier à 140 %), × facteur de surface × facteur de zone. */
-const F171 = {
-  appartement: { base: [[140, 58900], [111, 48700]], surf: [[60, 1], [35, 0.7], [0, 0.5]] },
-  maison: { base: [[140, 109200], [111, 90900]], surf: [[90, 1], [70, 0.7], [0, 0.5]] },
+/* ---------- BAR-TH-171 / BAR-TH-172 : volume CEE calculé automatiquement ----------
+   Forfait de la fiche (versions en vigueur, montants identiques à la vA78.4 du 15/12/2025) :
+   - BAR-TH-171 : maison 90 900 (111 ≤ ETAS < 140 %) ou 109 200 (ETAS ≥ 140 %), appartement 48 700 ou 58 900 ;
+   - BAR-TH-172 (maisons seulement) : 101 400 (111 ≤ ETAS < 170 %) ou 119 400 (ETAS ≥ 170 %) ;
+   × facteur de surface (maison : < 70 m² 0,5 ; 70 à 90 m² 0,7 ; ≥ 90 m² 1 — appartement : < 35 m² 0,5 ; 35 à 60 m² 0,7 ; ≥ 60 m² 1)
+   × facteur de zone (H1 1,2 ; H2 1 ; H3 0,7). ETAS au climat moyen de la PAC seule.
+   Bonification Coup de pouce (arrêté du 8/12/2026, engagées depuis le 11/12/2026) seulement si une chaudière au charbon, au fioul
+   ou au gaz est remplacée, en résidence principale, avec un modèle agréé ; sinon le forfait seul. */
+const FPAC = {
+  'BAR-TH-171': { maison: { base: [[140, 109200], [111, 90900]], surf: [[90, 1], [70, 0.7], [0, 0.5]] }, appartement: { base: [[140, 58900], [111, 48700]], surf: [[60, 1], [35, 0.7], [0, 0.5]] }, palier: 140 },
+  'BAR-TH-172': { maison: { base: [[170, 119400], [111, 101400]], surf: [[90, 1], [70, 0.7], [0, 0.5]] }, palier: 170 },
   zone: { H1: 1.2, H2: 1, H3: 0.7 }
 };
-function forfait171(logement, etas, surface, zone) {
-  const T = F171[logement]; if (!T || !n(etas) || !n(surface) || !F171.zone[zone]) return null;
+function forfaitPac(fiche, logement, etas, surface, zone) {
+  const F = FPAC[fiche]; if (!F) return null;
+  const T = F[logement] || F.maison; if (!n(etas) || !n(surface) || !FPAC.zone[zone]) return null;
   const b = T.base.find(([min]) => n(etas) >= min); if (!b) return { k: 0, motif: 'ETAS sous 111 % : opération non éligible' };
-  const fs = T.surf.find(([min]) => n(surface) >= min)[1], fz = F171.zone[zone];
-  return { k: Math.round(b[1] * fs * fz), base: b[1], palier: b[0], fs, fz };
+  const fs = T.surf.find(([min]) => n(surface) >= min)[1], fz = FPAC.zone[zone];
+  return { k: Math.round(b[1] * fs * fz), base: b[1], palier: b[0], fs, fz, logement: F[logement] ? logement : 'maison' };
+}
+const forfait171 = (logement, etas, surface, zone) => forfaitPac('BAR-TH-171', logement, etas, surface, zone);
+function pacEtas(d) { const P = d.pacIndiv || {}, s = P.sel || {}; return P.etasManuel || (s.marque ? ((P.temp || 'mt') === 'bt' ? s.etas35 : s.etas55) : ''); }
+function pacZone(d) { return (d.travaux || {}).zone || (typeof CEE !== 'undefined' ? CEE.zoneOf(CEE.depFromCP(cpOf(d))) : ''); }
+// calcul complet : forfait, puis bonification si toutes les conditions sont réunies
+function pacVolume(d) {
+  const P = d.pacIndiv = d.pacIndiv || {}, f = forfaitPac(d.fiche, P.logement || 'maison', pacEtas(d), P.surface, pacZone(d));
+  if (!f || !f.k) return { f, total: 0 };
+  const cat = typeof categorieMenage === 'function' ? categorieMenage(menageRetenu(d), cpOf(d) || ((d.client || {}).adrGeo || {}).cp) : '';
+  const m = d.menage || {}, manque = [];
+  if ((P.remplace || '') !== 'fossile') manque.push('chaudière au charbon, au fioul ou au gaz remplacée');
+  if (m.rp === 'non') manque.push('résidence principale');
+  if (!(P.sel && P.sel.agr)) manque.push('modèle agréé ADEME choisi');
+  if (!cat) manque.push('revenus du ménage renseignés');
+  const engage = ((d.devis || {}).date || today());
+  const bar = engage >= '2026-12-11' ? PAC_INDIV_BAREME[d.fiche] : PAC_INDIV_AVANT;
+  if (manque.length) return { f, cat, manque, total: f.k, coef: 1, motif: '' };
+  const b = bar[cat] || bar.autres; let total = f.k * b[0] + b[1]; if (b[2]) total = Math.min(total, b[2]);
+  return { f, cat, b, total: Math.round(total), coef: b[0], engage, motif: `Coup de pouce ${engage >= '2026-12-11' ? 'barème du 11/12/2026' : 'barème antérieur au 11/12/2026'}, ménage ${CAT_LAB[cat].toLowerCase()}` };
+}
+function pacAuto(d) {
+  if (!FPAC[d.fiche]) return false;
+  const v = pacVolume(d); if (!v.f || !v.f.k) return false;
+  const k = String(v.total), base = String(v.f.k), coef = String(v.total / v.f.k);
+  if (d.kwhBase === base && d.kwhManuel === k) return false;
+  d.kwhBase = base; d.bonifCoef = coef; d.kwhManuel = k; d.bonifMotif = v.motif || 'Forfait de la fiche (sans bonification)';
+  return true;
 }
 function f171Card(d) {
-  const P = d.pacIndiv = d.pacIndiv || {}, s = P.sel || {}, temp = P.temp || 'mt';
-  const etas = P.etasManuel || (s.marque ? (temp === 'bt' ? s.etas35 : s.etas55) : '');
-  const zone = (d.travaux || {}).zone || (typeof CEE !== 'undefined' ? CEE.zoneOf(CEE.depFromCP(cpOf(d))) : '');
-  const log = P.logement || 'maison', r = forfait171(log, etas, P.surface, zone);
-  const etasN = n(etas), bt = temp === 'bt';
-  return `<div class="card" id="f171Card"><h2>Forfait BAR-TH-171 (version A78.4)</h2>
-    <p class="sub">Montant de base selon l'ETAS, avec un palier à 140 % : ${log === 'maison' ? '90 900 kWh cumac de 111 à 140 %, 109 200 au-delà' : '48 700 kWh cumac de 111 à 140 %, 58 900 au-delà'} ; × facteur de surface × facteur de zone (H1 1,2, H2 1, H3 0,7).</p>
-    <div class="grid g3"><label class="f">Logement${sel('f1Log', [['maison', 'Maison individuelle'], ['appartement', 'Appartement']], log)}</label>
+  const P = d.pacIndiv = d.pacIndiv || {}, temp = P.temp || 'mt', bt = temp === 'bt', F = FPAC[d.fiche];
+  const etas = pacEtas(d), zone = pacZone(d), log = F.appartement ? (P.logement || 'maison') : 'maison', v = pacVolume(d), r = v.f;
+  const etasN = n(etas), seuil = bt ? 126 : 111;
+  const T = F[log], palierTxt = `${fnum(T.base[1][1])} kWh cumac de 111 à ${F.palier} %, ${fnum(T.base[0][1])} à partir de ${F.palier} %`;
+  return `<div class="card" id="f171Card"><h2>Volume CEE ${esc(d.fiche)} : calcul automatique</h2>
+    <p class="sub">Forfait de la fiche en vigueur (${log === 'maison' ? 'maison' : 'appartement'} : ${palierTxt}) × facteur de surface × facteur de zone, puis bonification Coup de pouce si ses conditions sont réunies. ETAS du climat moyen.</p>
+    <div class="grid g3">${F.appartement ? `<label class="f">Logement${sel('f1Log', [['maison', 'Maison individuelle'], ['appartement', 'Appartement']], log)}</label>` : '<div class="f"><span class="small muted">BAR-TH-172 : maisons individuelles seulement</span></div>'}
       <label class="f">Surface habitable chauffée par la PAC (m²)<input id="f1S" inputmode="decimal" value="${esc(P.surface || '')}"></label>
-      <label class="f">ETAS ${bt ? '35' : '55'} °C (%)<input id="f1E" inputmode="decimal" value="${esc(etas || '')}" placeholder="repris de la PAC choisie"></label>
+      <label class="f">ETAS ${bt ? '35' : '55'} °C, climat moyen (%)<input id="f1E" inputmode="decimal" value="${esc(etas || '')}" placeholder="repris de la PAC choisie"></label>
+      <label class="f">Équipement remplacé${sel('f1Rem', [['', '— à préciser —'], ['fossile', 'Chaudière au gaz, au fioul ou au charbon'], ['autre', 'Autre (électrique, bois, aucun)']], P.remplace || '')}</label>
       <label class="f">Zone climatique<input value="${esc(zone || '')}" readonly></label></div>
-    ${etasN && etasN < 140 && etasN >= 111 ? `<div class="alert info small">ETAS de ${etasN} % : palier 111 à 140 %. Une PAC à 140 % ou plus donnerait ${fnum(Math.round((F171[log].base[0][1] - F171[log].base[1][1]) * (r ? r.fs * r.fz : 1)))} kWh cumac de plus avant bonification.</div>` : ''}
-    ${etasN && bt && etasN < 126 ? '<div class="alert bad small">Basse température : ETAS 35 °C d\'au moins 126 % exigé.</div>' : ''}
-    ${r ? (r.k ? `<p>Forfait : ${fnum(r.base)} (palier ${r.palier === 140 ? '≥ 140 %' : '111 à 140 %'}) × ${String(r.fs).replace('.', ',')} × ${String(r.fz).replace('.', ',')} = <b>${fnum(r.k)} kWh cumac</b> avant bonification. <button class="btn s p" type="button" id="f1Apply">Reporter dans le dossier</button></p>` : `<div class="alert bad small">${esc(r.motif)}</div>`) : '<p class="small muted">Renseignez la surface et l\'ETAS pour calculer le forfait.</p>'}
-    <p class="small muted">Surface = pièces équipées d'un émetteur alimenté par la PAC. Application basse température : plancher, plafond, mur chauffant ou ventilo-convecteurs ; moyenne ou haute température pour les autres émetteurs, ou si la PAC produit l'eau chaude sanitaire.</p></div>`;
+    ${etasN && etasN < seuil ? `<div class="alert bad small">ETAS de ${etasN} % sous le seuil de ${seuil} % (${bt ? 'basse' : 'moyenne ou haute'} température) : non éligible.</div>` : ''}
+    ${r && r.k && etasN < F.palier ? `<div class="alert info small">ETAS de ${etasN} % : palier 111 à ${F.palier} %. Une PAC à ${F.palier} % ou plus donnerait ${fnum(Math.round((T.base[0][1] - T.base[1][1]) * r.fs * r.fz))} kWh cumac de plus avant bonification.</div>` : ''}
+    ${!r ? '<p class="small muted">Renseignez la surface chauffée et l\'ETAS (ou choisissez une PAC agréée) pour calculer le volume.</p>' : !r.k ? `<div class="alert bad small">${esc(r.motif)}</div>` : `
+    <table class="kv small"><tr><td>Forfait de la fiche</td><td>${fnum(r.base)} (palier ${r.palier === F.palier ? '≥ ' + F.palier + ' %' : '111 à ' + F.palier + ' %'}) × ${String(r.fs).replace('.', ',')} (surface) × ${String(r.fz).replace('.', ',')} (zone ${esc(zone)}) = <b>${fnum(r.k)} kWh cumac</b></td></tr>
+    <tr><td>Bonification</td><td>${v.manque ? `<span class="pill w">non appliquée</span> manque : ${esc(v.manque.join(', '))}` : `${esc(CAT_LAB[v.cat])} : × ${v.b[0]}${v.b[1] ? ' + ' + fnum(v.b[1]) : ''}${v.b[2] ? ', plafond ' + fnum(v.b[2]) : ''}${v.engage < '2026-12-11' ? ' (devis antérieur au 11/12/2026 : ancien barème)' : ''}`}</td></tr>
+    <tr class="tot"><td><b>Volume retenu</b></td><td><b>${fnum(v.total)} kWh cumac</b> (${fnum(Math.round(v.total / 1000))} MWh cumac), reporté automatiquement sur le devis et dans la marge</td></tr></table>`}
+    <p class="small muted">Surface = pièces équipées d'un émetteur alimenté par la PAC. Basse température : plancher, plafond, mur chauffant ou ventilo-convecteurs ; moyenne ou haute température pour les autres émetteurs ou si la PAC produit l'eau chaude.</p></div>`;
 }
 
 /* ---------- Trame de note de dimensionnement ---------- */
@@ -134,12 +171,12 @@ if (typeof tabDevis === 'function') {
     await _tdM.apply(this, arguments);
     if (!D || !D.fiche) return;
     const host = $('#piCard') || $('#bnCard') || $('#pacCard') || $('#mdOp');
-    if (D.fiche === 'BAR-TH-171' && !$('#f171Card') && host) {
+    if (FPAC[D.fiche] && !$('#f171Card') && host) {
+      if (pacAuto(D)) { if (typeof refreshCeeLine === 'function') refreshCeeLine(); dirtyD(); return tabDevis(); }
       const corr = $('#piCorr'); (corr || host).insertAdjacentHTML('beforebegin', f171Card(D));
       const P = D.pacIndiv;
-      const on = (id, fn) => { const el = $('#' + id); if (el) el.onchange = () => { fn(el.value); dirtyD(); tabDevis(); }; };
-      on('f1Log', v => P.logement = v); on('f1S', v => P.surface = v); on('f1E', v => P.etasManuel = v);
-      const ap = $('#f1Apply'); if (ap) ap.onclick = () => { const s = P.sel || {}, etas = P.etasManuel || ((P.temp || 'mt') === 'bt' ? s.etas35 : s.etas55); const zone = (D.travaux || {}).zone || CEE.zoneOf(CEE.depFromCP(cpOf(D))); const r = forfait171(P.logement || 'maison', etas, P.surface, zone); if (!r || !r.k) return; D.kwhBase = String(r.k); if (typeof syncKwh === 'function') syncKwh(D); if (typeof refreshCeeLine === 'function') refreshCeeLine(); dirtyD(); toast('Forfait reporté : ' + fnum(r.k) + ' kWh cumac'); tabDevis(); };
+      const on = (id, fn) => { const el = $('#' + id); if (el) el.onchange = () => { fn(el.value.replace(',', '.')); pacAuto(D); if (typeof refreshCeeLine === 'function') refreshCeeLine(); dirtyD(); tabDevis(); }; };
+      on('f1Log', v => P.logement = v); on('f1S', v => P.surface = v); on('f1E', v => P.etasManuel = v); on('f1Rem', v => P.remplace = v);
     }
     if (!$('#mtCard')) { const last = [...$$('#tab .card')].pop(); const h = mentionsCard(D); if (h && last) last.insertAdjacentHTML('afterend', h); }
     const rg = $('#mtRegul'); if (rg) rg.onchange = () => { (D.pacIndiv = D.pacIndiv || {}).regulClasse = rg.value; dirtyD(); tabDevis(); };
