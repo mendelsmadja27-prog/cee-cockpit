@@ -17,7 +17,7 @@ function precBenef(d) {
   const c = d.client || {}, tb = c.typeBenef || '', ty = d.typologie || '';
   if (tb === 'Bailleur social' || ty === 'Logement social') return 'bailleur';
   if (/copropri/i.test(tb) || /copropriété/i.test(ty)) return 'copro';
-  if (tb === 'Particulier' || ty === 'Maison individuelle') return 'menage';
+  if (tb === 'Particulier' || ty === 'Maison individuelle' || c.particulier || (typeof isB2C === 'function' && isB2C(d))) return 'menage';
   return 'autre';
 }
 const precResid = d => /^BAR-/.test(d.fiche || '') || d.typeOp === 'residentiel' || d.secteur === 'residentiel';
@@ -33,7 +33,13 @@ function precOf(d = D) {
   else if (b === 'copro' && q && q.dans) { o.auto = pct || 0; o.motif = `Copropriété en QPV (${q.nom}) : la part précarité suit le ratio du département ${dep || ''} (art. 3-1 VI).`; }
   else if (b === 'copro') { o.note = q ? 'Copropriété hors QPV : CEE classiques, sauf justificatifs de ressources des occupants.' : 'Copropriété : la vérification QPV attend l\'adresse des travaux.'; }
   else if (q && q.dans) { o.note = `Immeuble en QPV (${q.nom}), mais l'art. 3-1 VI vise le syndicat d'une copropriété : pour un propriétaire unique, à valider avec le délégataire avant d'appliquer le ratio.`; }
-  else if (b === 'menage') { o.note = 'Ménage : la part précarité dépend de ses ressources (onglet du ménage).'; }
+  else if (b === 'menage') {
+    const cat = typeof categorieMenage === 'function' && typeof menageRetenu === 'function' ? categorieMenage(menageRetenu(d), (d.travaux || {}).cp || ((d.client || {}).adrGeo || {}).cp) : '';
+    o.cat = cat;
+    if (cat && isPrecaire(cat)) { o.auto = 100; o.motif = `Ménage ${CAT_LAB[cat].toLowerCase()} : tout le volume est en CEE précarité, valorisé au prix précarité du délégataire.`; }
+    else if (cat) o.note = `Ménage aux ${cat === 'intermediaire' ? 'revenus intermédiaires' : 'revenus « autres »'} : CEE classiques, valorisés au prix classique.`;
+    else o.note = 'Ménage : renseignez ses revenus (avis d\'imposition) pour savoir si le volume est en précarité ou en classique.';
+  }
   if (P.mode === 'manuel' && P.pct !== '' && P.pct != null) { o.r = Math.max(0, Math.min(100, n(P.pct))) / 100; o.manuel = true; }
   else o.r = o.auto / 100;
   return o;
