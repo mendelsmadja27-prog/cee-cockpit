@@ -227,3 +227,16 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .mtl .pill{margin-right:4px}
 </style>`);
 
+
+/* Particuliers : sans saisie manuelle, la prime au devis reprend toute la valorisation (pas le plancher de 50 %) */
+if (typeof comp === 'function') {
+  const _compB2C = comp;
+  comp = function (d) {
+    const dd = d === undefined ? D : d, c = _compB2C(dd);
+    if (!dd || !c || !c.fin || !(typeof isB2C === 'function' && isB2C(dd))) return c;
+    const f0 = dd.fin || {}; if (f0.primeTTC !== undefined && f0.primeTTC !== '') return c;
+    const prec = c.fin.prec, f = Object.assign({}, f0, { prixMWh: c.fin.prixMWh, plancherPct: c.fin.plancherPct, primeTTC: String(Math.round(c.fin.valo * 100) / 100) });
+    c.fin = CEE.finance(f, { kwh: c.fin.kwh }); if (prec) c.fin.prec = prec; c.fin.primeAuto = 'valo';
+    return c;
+  };
+}

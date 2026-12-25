@@ -7,6 +7,11 @@
 const isB2C = d => !!d && (!!(d.client || {}).particulier || d.secteur === 'maison' || ['maison', 'renov_maison', 'ampleur'].includes(d.typeOp));
 
 /* ---------- Fiche client : particulier ---------- */
+async function b2cAdrTrav() {
+  const g = D.client.adrGeo; if (!g) return;
+  await applyAddress({ label: D.client.adressePostale, rue: g.rue, cp: g.cp, ville: g.ville, insee: g.insee, lat: g.lat, lon: g.lon });
+  dirtyD(); toast('Adresse des travaux : celle du client'); rerender();
+}
 function b2cClientCard() {
   const c = D.client = D.client || {};
   const fld = (k, l, o = {}) => `<label class="f${o.wide ? ' wide' : ''}">${l}<input data-pc="${k}" value="${esc(c[k] || '')}"${o.type ? ` type="${o.type}"` : ''} autocomplete="off"></label>`;
@@ -19,7 +24,8 @@ function b2cClientCard() {
       <label class="f wide">Adresse du client<div class="sug"><input id="pcAdr" data-pc="adressePostale" value="${esc(c.adressePostale || '')}" placeholder="Tapez l'adresse : la Base Adresse Nationale propose les résultats" autocomplete="off"><div class="list hide" id="pcAdrS"></div></div></label>
       ${fld('coBenef', 'Co-bénéficiaire (conjoint, indivisaire)', { wide: 1 })}
     </div>
-    ${c.adrGeo && !(D.travaux || {}).adresse ? `<div class="alert info small" style="margin-top:8px">Les travaux ont lieu à cette adresse ? <button class="btn s p" type="button" id="pcAdrTrav">Utiliser comme adresse des travaux</button></div>` : ''}
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:var(--space-3)"><input type="checkbox" id="pcMeme" style="width:auto" ${c.memeAdrTravaux ? 'checked' : ''}> Les travaux ont lieu à l'adresse principale du client</label>
+    ${c.memeAdrTravaux ? `<p class="small muted" style="margin:4px 0 0">${(D.travaux || {}).adresse ? 'Adresse des travaux : ' + esc(D.travaux.adresse) + '.' : 'Choisissez l\'adresse dans la liste proposée : elle sera reprise comme adresse des travaux.'}</p>` : ''}
     <div class="row" style="margin-top:var(--space-3);align-items:center"><button class="btn p" type="button" id="pcSave">Enregistrer le client</button><span class="small muted" id="pcSaved"></span></div></div>`;
 }
 function b2cSyncRaison() { const c = D.client; const nm = [c.civilite, c.prenom, (c.nom || '').toUpperCase()].filter(Boolean).join(' ').trim(); if (nm) c.raison = nm; }
@@ -37,10 +43,11 @@ function b2cPutClient() {
   $$('[data-pc]').forEach(el => el.oninput = () => { D.client[el.dataset.pc] = el.value; b2cSyncRaison(); dirtyD(); });
   $('#pcCiv').onchange = e => { D.client.civilite = e.target.value; b2cSyncRaison(); dirtyD(); };
   sugBox('#pcAdr', '#pcAdrS', async q => (await lookup('adresse', { q })).map(a => ({ label: `${esc(a.label)}<div class="small muted">${esc(a.context || '')}</div>`, v: a })), a => {
-    D.client.adressePostale = a.label; D.client.adrGeo = { cp: a.cp, ville: a.ville, insee: a.insee, lat: a.lat, lon: a.lon, rue: a.rue }; $('#pcAdr').value = a.label; dirtyD(); rerender();
+    D.client.adressePostale = a.label; D.client.adrGeo = { cp: a.cp, ville: a.ville, insee: a.insee, lat: a.lat, lon: a.lon, rue: a.rue }; $('#pcAdr').value = a.label; dirtyD();
+    if (D.client.memeAdrTravaux) b2cAdrTrav(); else rerender();
   });
   $('#pcAdr').addEventListener('input', e => { D.client.adressePostale = e.target.value; delete D.client.adrGeo; dirtyD(); });
-  const at = $('#pcAdrTrav'); if (at) at.onclick = async () => { const g = D.client.adrGeo; await applyAddress({ label: D.client.adressePostale, rue: g.rue, cp: g.cp, ville: g.ville, insee: g.insee, lat: g.lat, lon: g.lon }); dirtyD(); toast('Adresse des travaux renseignée'); rerender(); };
+  $('#pcMeme').onchange = e => { D.client.memeAdrTravaux = e.target.checked; dirtyD(); if (e.target.checked && D.client.adrGeo) b2cAdrTrav(); else rerender(); };
   $('#pcSave').onclick = async () => { b2cSyncRaison(); if (!D.client.nom) { toast('Indiquez au moins le nom du client'); $('[data-pc="nom"]').focus(); return; } await saveD(); const ok = /Enregistré/.test(($('#saveState') || {}).textContent || ''); $('#pcSaved').textContent = ok ? 'Client enregistré à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : 'Échec de l\'enregistrement, réessayez'; if (ok) toast('Client enregistré'); };
   b2cFoyerFiche();
   $('#b2cOff').onclick = () => { D.client.particulier = false; if (D.secteur === 'maison') toast('Le secteur du dossier reste « maison individuelle » : changez l\'opération si besoin.'); dirtyD(); rerender(); };
