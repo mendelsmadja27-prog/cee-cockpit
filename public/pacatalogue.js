@@ -182,3 +182,36 @@ function caKeymarkHtml(r) {
     ${reg('55')}${reg('35')}
     <p class="small muted">* Puissance que la PAC fournit seule à la température bivalente, déduite de la charge de dimensionnement (EN 14825 : Pdesign × (16 − Tbiv) / (16 − T de conception)). En dessous de Tbiv, l'appoint complète. Si la température de base du site est au-dessus de Tbiv, la PAC couvre seule la charge de dimensionnement à Tbase.</p>`;
 }
+
+/* ---------- Devis BAR-TH-171 / 172 : les PAC agréées ADEME dans « Ajouter un article du catalogue » ---------- */
+async function caEnsureAll() { if (!CA.all && !CA.loading) { CA.loading = true; try { const r = await lookup('pacall', {}); CA.all = r.rows; CA.maj = r.maj; } catch (_) { } CA.loading = false; } return CA.all || []; }
+function caLigne(r) {
+  const e = CA.ep[r.eprel] || {};
+  return { id: rid(8), kind: 'article', ref: r.ref || r.modele || '', titre: `Pompe à chaleur ${(r.type || '').toLowerCase()} ${[r.marque, r.gamme, r.modele].filter(Boolean).join(' ')}`,
+    designation: [`Référence ${r.ref || r.modele || ''}`, `Agrément qualité et résilience industrielle n° ${r.agr || ''}`, r.etas55 ? `ETAS ${r.etas55} % à 55 °C (règlement 813/2013, climat moyen)` : '', r.etas35 ? `ETAS ${r.etas35} % à 35 °C (climat moyen)` : '', r.p55 ? `Puissance thermique nominale ${r.p55} kW à 55 °C` : '', r.p35 ? `Puissance thermique nominale ${r.p35} kW à 35 °C` : '', r.usages ? `Usage : ${r.usages}` : '', r.fluide ? `Fluide frigorigène ${r.fluide}` : '', r.eprel ? `Référence EPREL ${r.eprel}` : '', e.energyClass55 ? `Classe énergétique ${caCls(e.energyClass55)} à 55 °C` : ''].filter(Boolean).join('\n'),
+    qte: 1, unite: 'U', puHT: '', achatHT: '', tva: 5.5 };
+}
+if (typeof tabDevis === 'function') {
+  const _tdCA = tabDevis;
+  tabDevis = async function () {
+    await _tdCA.apply(this, arguments);
+    const sel = $('#dvArt'); if (!sel || !D || !D.devis || !/^BAR-TH-17[12]$/.test(D.fiche || '') || sel.querySelector('optgroup[data-ademe]')) return;
+    const eau = D.fiche === 'BAR-TH-172', temp = ((D.pacIndiv || {}).temp) === 'bt' ? '35' : '55';
+    const grp = document.createElement('optgroup'); grp.dataset.ademe = '1'; grp.label = `PAC agréées ADEME ${D.fiche} (ETAS ${temp} °C climat moyen)`;
+    grp.innerHTML = '<option disabled>Chargement de la liste ADEME…</option>';
+    const libre = [...sel.options].find(o => o.value === 'libre'); if (libre) libre.after(grp); else sel.appendChild(grp);
+    const all = await caEnsureAll();
+    const rows = all.filter(r => (String(r.type).toLowerCase() === 'air/eau') !== eau).sort((a, b) => (n(b['etas' + temp]) >= 140) - (n(a['etas' + temp]) >= 140) || String(a.marque).localeCompare(String(b.marque)) || String(a.modele).localeCompare(String(b.modele)));
+    if (!sel.isConnected) return;
+    grp.innerHTML = rows.length ? rows.map(r => `<option value="a:${esc(r.agr)}">${esc([r.marque, r.gamme, r.modele].filter(Boolean).join(' '))} · ETAS ${r['etas' + temp] ?? '—'} %${n(r['etas' + temp]) >= 140 ? ' (≥ 140)' : ''} · ${r['p' + temp] ?? '—'} kW · agr. ${esc(r.agr)}</option>`).join('') : '<option disabled>Liste ADEME indisponible</option>';
+    const prev = sel.onchange;
+    sel.onchange = e => {
+      const v = sel.value;
+      if (!v.startsWith('a:')) return prev && prev.call(sel, e);
+      const r = rows.find(x => x.agr === v.slice(2)); if (!r) return;
+      const L = D.devis.lines, i = L.findIndex(l => l.kind === 'cee'); L.splice(i >= 0 ? i : L.length, 0, caLigne(r));
+      D.pacIndiv = Object.assign(D.pacIndiv || {}, { sel: r }); delete D.pacIndiv.eprel; delete D.pacIndiv.etasManuel;
+      dirtyD(); toast('PAC agréée ajoutée : ' + [r.marque, r.modele].filter(Boolean).join(' ')); tabDevis();
+    };
+  };
+}
