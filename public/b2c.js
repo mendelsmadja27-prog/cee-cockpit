@@ -65,16 +65,17 @@ menageCard = function () {
   const docs = D.docs = D.docs || {};
   const up = (key, lab) => { const d = docs[key] || {}; return `<div class="b2cdoc"><span>${lab}</span>${d.url ? `<a class="btn s" href="${esc(d.url)}" target="_blank" rel="noopener">Ouvrir</a>` : '<span class="pill w">à fournir</span>'}<label class="btn s">${d.url ? 'Remplacer' : 'Téléverser'}<input type="file" class="hide" data-b2cup="${key}" accept=".pdf,image/*"></label></div>`; };
   const d13 = v => /^\d{13}$/.test(String(v || '').replace(/\s/g, ''));
-  const avisRows = x.avis.map((a, i) => { const ok13 = d13(a.numFiscal) && d13(a.refAvis), av = docs['avis' + i] || {};
+  const r13 = v => /^[0-9A-Z]{13}$/i.test(String(v || '').replace(/\s/g, '')); // la référence de l'avis peut contenir des lettres
+  const avisRows = x.avis.map((a, i) => { const ok13 = d13(a.numFiscal) && r13(a.refAvis), av = docs['avis' + i] || {};
     return `<div class="avb"><div class="grid g3">
       <label class="f">Déclarant(s)<input data-av="${i}.nom" value="${esc(a.nom || '')}" placeholder="Nom et prénom"></label>
-      <label class="f">Numéro fiscal (13 chiffres)<input data-av="${i}.numFiscal" value="${esc(a.numFiscal || '')}" inputmode="numeric" maxlength="16" autocomplete="off" class="${a.numFiscal && !d13(a.numFiscal) ? 'bad' : ''}"></label>
-      <label class="f">Référence de l'avis (13 chiffres)<input data-av="${i}.refAvis" value="${esc(a.refAvis || '')}" inputmode="numeric" maxlength="16" autocomplete="off" class="${a.refAvis && !d13(a.refAvis) ? 'bad' : ''}"></label>
+      <label class="f">Numéro fiscal (13 chiffres)<input data-av="${i}.numFiscal" value="${esc(a.numFiscal || '')}" inputmode="numeric" maxlength="16" autocomplete="off" class="${a.numFiscal && !d13(a.numFiscal) ? 'bad' : ''}">${a.numFiscal && !d13(a.numFiscal) ? `<span class="small" style="color:var(--color-red,#b42318)">${String(a.numFiscal).replace(/\s/g, '').length} chiffre(s) saisi(s) sur 13</span>` : ''}</label>
+      <label class="f">Référence de l'avis (13 caractères)<input data-av="${i}.refAvis" value="${esc(a.refAvis || '')}" inputmode="numeric" maxlength="16" autocomplete="off" class="${a.refAvis && !r13(a.refAvis) ? 'bad' : ''}"></label>
       <label class="f">Revenu fiscal de référence (€)<input data-av="${i}.rfr" value="${esc(a.rfr ?? '')}" inputmode="decimal"></label>
       <label class="f">Nombre de parts<input data-av="${i}.parts" value="${esc(a.parts || '')}" inputmode="decimal"></label>
       <label class="f">Revenus de l'année<input data-av="${i}.annee" value="${esc(a.annee || '')}" inputmode="numeric"></label></div>
       <div class="row avact"><label class="pchk"><input type="checkbox" data-av="${i}.memeAdresse" ${a.memeAdresse !== false ? 'checked' : ''}> Avis à l'adresse des travaux</label>
-        <button class="btn s" type="button" data-avverif="${i}" ${ok13 ? '' : 'disabled title="Saisissez le numéro fiscal et la référence de l\'avis (13 chiffres chacun)"'}>Vérifier sur impots.gouv.fr</button>
+        <button class="btn s" type="button" data-avverif="${i}" ${ok13 ? '' : 'disabled title="Saisissez le numéro fiscal (13 chiffres) et la référence de l\'avis (13 caractères)"'}>Vérifier sur impots.gouv.fr</button>
         ${a.verifie ? `<span class="pill g">Vérifié conforme le ${frDate(a.verifie)}${a.verifiePar ? ' par ' + esc(a.verifiePar) : ''}</span> <button class="btn s" type="button" data-avunverif="${i}">Annuler</button>` : `<button class="btn s" type="button" data-avok="${i}" ${ok13 && a.rfr ? '' : 'disabled'}>Marquer conforme</button>`}
         ${av.url ? `<a class="btn s" href="${esc(av.url)}" target="_blank" rel="noopener">Avis joint</a>` : ''}<label class="btn s">${av.url ? 'Remplacer l\'avis' : 'Joindre l\'avis'}<input type="file" class="hide" data-b2cup="avis${i}" accept=".pdf,image/*"></label>
         ${x.avis.length > 1 ? `<button class="btn s d" type="button" data-avdel="${i}" aria-label="Retirer cet avis">Retirer</button>` : ''}</div></div>`; }).join('');
@@ -92,7 +93,7 @@ menageCard = function () {
     <p class="small muted">Vérification : saisissez le numéro fiscal et la référence de l'avis, cliquez sur « Vérifier sur impots.gouv.fr » (les deux numéros sont copiés, le service officiel s'ouvre), collez-les, comparez le revenu fiscal de référence et les parts affichés, puis « Marquer conforme ». Le service confirme aussi qu'il s'agit du dernier avis émis.</p>
     ${avisRows}
     <button class="btn s" type="button" id="avAdd" style="margin-top:6px">Ajouter un avis d'imposition</button>
-    <div class="alert ${cat ? (isPrecaire(cat) ? 'ok' : 'info') : 'warn'} small" style="margin-top:var(--space-3)">${cat ? `Revenu fiscal de référence total : <b>${fnum(n(x.rfr))} €</b> pour ${x.personnes} personne(s). Catégorie CEE : <b>${CAT_LAB[cat]}</b>${x.avis.some(a => !a.verifie) ? ' <span class="pill w">avis non vérifié</span>' : ' <span class="pill g">avis vérifiés</span>'} (plafonds ${fnum(plafond('tresModeste', idf, x.personnes))} € très modeste, ${fnum(plafond('precarite', idf, x.personnes))} € modeste, ${fnum(plafond('intermediaire', idf, x.personnes))} € intermédiaire).` : 'Renseignez le nombre de personnes et le revenu fiscal de référence de chaque avis pour connaître la catégorie.'}</div>
+    <div class="alert ${cat ? (isPrecaire(cat) ? 'ok' : 'info') : 'warn'} small" style="margin-top:var(--space-3)">${cat ? `Revenu fiscal de référence total : <b>${fnum(n(x.rfr))} €</b> pour ${x.personnes} personne(s). Catégorie CEE : <b>${CAT_LAB[cat]}</b>${x.avis.some(a => !a.verifie) ? ' <span class="pill w">avis non vérifié</span>' : ' <span class="pill g">avis vérifiés</span>'} (plafonds ${fnum(plafond('tresModeste', idf, x.personnes))} € très modeste, ${fnum(plafond('precarite', idf, x.personnes))} € modeste, ${fnum(plafond('intermediaire', idf, x.personnes))} € intermédiaire).` : (!n(x.personnes) ? 'Renseignez le nombre de personnes dans le foyer (champ au-dessus des avis) pour connaître la catégorie.' : 'Renseignez le revenu fiscal de référence de chaque avis pour connaître la catégorie.')}</div>
     <h3>Justificatifs</h3>
     ${horsAdresse ? '<div class="alert warn small">Un avis n\'est pas à l\'adresse des travaux : le justificatif de domicile à cette adresse est indispensable.</div>' : ''}
     <div class="b2cdocs">${up('justifDomicile', 'Justificatif de domicile à l\'adresse des travaux (moins de 3 mois)')}
@@ -104,7 +105,7 @@ document.addEventListener('change', async e => {
   const t = e.target; if (!D || !t.closest) return;
   if (t.matches('[data-av]')) {
     const { x } = foyerOf(D), [i, f] = t.dataset.av.split('.');
-    x.avis[+i][f] = t.type === 'checkbox' ? t.checked : (f === 'numFiscal' || f === 'refAvis') ? t.value.replace(/\s/g, '') : t.value;
+    x.avis[+i][f] = t.type === 'checkbox' ? t.checked : f === 'numFiscal' ? t.value.replace(/\s/g, '') : f === 'refAvis' ? t.value.replace(/\s/g, '').toUpperCase() : t.value;
     if (['numFiscal', 'refAvis', 'rfr', 'parts'].includes(f)) { delete x.avis[+i].verifie; delete x.avis[+i].verifiePar; }
     b2cTotal(x);
     if (typeof syncKwh === 'function') syncKwh(D); dirtyD(); b2cRefresh(); return;
